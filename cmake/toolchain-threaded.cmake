@@ -4,7 +4,7 @@
 # wasm32-wasi-threads, an alias wasi-sdk 34 removed, so we keep our own copy
 # with the wasm32-wasip1-threads triple.
 #
-# Usage: cmake -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-threaded.cmake -DWASI_SDK_PREFIX=/path/to/wasi-sdk ...
+# Usage: cmake -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-threaded.cmake ...
 
 set(CMAKE_SYSTEM_NAME WASI)
 set(CMAKE_SYSTEM_VERSION 1)
@@ -15,7 +15,7 @@ if(NOT WASI_SDK_PREFIX)
     if(DEFINED ENV{WASI_SDK_PREFIX})
         set(WASI_SDK_PREFIX $ENV{WASI_SDK_PREFIX})
     else()
-        message(FATAL_ERROR "Set WASI_SDK_PREFIX to the wasi-sdk install directory")
+        set(WASI_SDK_PREFIX "${CMAKE_CURRENT_LIST_DIR}/../.toolchains/wasi-sdk-34") # scripts/fetch-toolchains.sh
     endif()
 endif()
 # Make the prefix visible to try_compile projects too

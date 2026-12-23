@@ -1,10 +1,11 @@
 // host-check <bundle.wclap>: for every plugin: create, activate, 2 s of audio with a note on its own thread while the
-// main thread reads parameters, then a state round trip. Prints one line per plugin; exit code 0 if all passed.
+// main thread reads parameters and saves the state, then a state round trip. Prints one line per plugin; exit code 0 if all passed.
 #include "wclap-bridge.h"
 
 #include <clap/clap.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -70,7 +71,7 @@ struct Ports {
 	}
 };
 
-const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount) {
+const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, double &load) {
 	if (!plugin->init(plugin)) return "init failed";
 	auto ext = [&](const char *id) { return plugin->get_extension(plugin, id); };
 	auto *params = static_cast<const clap_plugin_params *>(ext(CLAP_EXT_PARAMS));
@@ -81,9 +82,11 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount) 
 	if (!plugin->activate(plugin, sampleRate, 1, blockSize)) return "activate failed";
 
 	std::atomic<bool> done{false};
+	bool saveFailed = false;
 	const char *error = nullptr;
 	double sum = 0;
 	size_t samples = 0;
+	std::chrono::duration<double> busy{0};
 	std::thread audio([&] {
 		if (!plugin->start_processing(plugin)) error = "start_processing failed";
 		Events events;
@@ -98,7 +101,9 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount) 
 					for (auto &channel : port) channel[i] = 0.25f * float(std::sin(phase));
 			clap_process process{int64_t(block) * blockSize, blockSize, nullptr, inputs.buffers.data(), outputs.buffers.data(),
 				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, &events.out};
+			const auto start = std::chrono::steady_clock::now();
 			if (plugin->process(plugin, &process) == CLAP_PROCESS_ERROR) error = "process returned an error";
+			busy += std::chrono::steady_clock::now() - start;
 			for (auto &port : outputs.data)
 				for (auto &channel : port)
 					for (float x : channel) {
@@ -114,11 +119,15 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount) 
 		double value;
 		clap_param_info info{};
 		if (paramCount && params->get_info(plugin, i % paramCount, &info)) params->get_value(plugin, info.id, &value);
+		std::string saved;
+		if (state && i % 50 == 0 && !saveState(plugin, state, saved)) saveFailed = true;
 		std::this_thread::sleep_for(std::chrono::microseconds(200));
 	}
 	audio.join();
 	plugin->deactivate(plugin);
 	if (error) return error;
+	if (saveFailed) return "state save failed while processing";
+	load = busy.count() / 2 * 100;
 	rms = samples ? std::sqrt(sum / double(samples)) : 0;
 	if (samples && rms == 0) return "silent";
 
@@ -147,12 +156,12 @@ int main(int argc, char **argv) {
 	for (uint32_t i = 0; i < count; ++i) {
 		const std::string id = factory->get_plugin_descriptor(factory, i)->id;
 		const clap_plugin *plugin = factory->create_plugin(factory, &host, id.c_str());
-		double rms = 0;
+		double rms = 0, load = 0;
 		uint32_t params = 0;
-		const char *error = plugin ? check(plugin, rms, params) : "create_plugin failed";
+		const char *error = plugin ? check(plugin, rms, params, load) : "create_plugin failed";
 		if (!error && wclap_get_error(handle, message, sizeof(message))) error = message;
-		std::printf("%s %s params=%u rms=%.2f dB%s%s\n", error ? "FAIL" : "ok  ", id.c_str(), params,
-			20 * std::log10(std::fmax(rms, 1e-10)), error ? ": " : "", error ? error : "");
+		std::printf("%s %s params=%u rms=%.2f dB cpu=%.1f%%%s%s\n", error ? "FAIL" : "ok  ", id.c_str(), params,
+			20 * std::log10(std::fmax(rms, 1e-10)), load, error ? ": " : "", error ? error : "");
 		std::fflush(stdout);
 		failed += error != nullptr;
 		if (plugin) plugin->destroy(plugin);

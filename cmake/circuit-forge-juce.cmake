@@ -4,7 +4,6 @@
 include("${CMAKE_CURRENT_LIST_DIR}/circuit-forge.cmake")
 
 set(CIRCUIT_FORGE_JUCE "${CIRCUIT_FORGE_ROOT}/.toolchains/juce-8.0.18" CACHE PATH "JUCE with patches/juce-8.0.18-wclap.patch applied")
-set(CIRCUIT_FORGE_CLAP "" CACHE PATH "CLAP 1.2.10 include directory")
 set(_juce "${CIRCUIT_FORGE_JUCE}/modules")
 set(_kit "${CIRCUIT_FORGE_ROOT}/modules/wclap_juce")
 

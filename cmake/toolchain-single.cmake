@@ -2,7 +2,7 @@
 # for web hosts whose pages aren't cross-origin isolated (no SharedArrayBuffer). The threaded build is
 # cmake/toolchain-threaded.cmake; both come from the same sources.
 #
-# Usage: cmake -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-single.cmake -DWASI_SDK_PREFIX=/path/to/wasi-sdk ...
+# Usage: cmake -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-single.cmake ...
 
 set(CMAKE_SYSTEM_NAME WASI)
 set(CMAKE_SYSTEM_VERSION 1)
@@ -13,7 +13,7 @@ if(NOT WASI_SDK_PREFIX)
     if(DEFINED ENV{WASI_SDK_PREFIX})
         set(WASI_SDK_PREFIX $ENV{WASI_SDK_PREFIX})
     else()
-        message(FATAL_ERROR "Set WASI_SDK_PREFIX to the wasi-sdk install directory")
+        set(WASI_SDK_PREFIX "${CMAKE_CURRENT_LIST_DIR}/../.toolchains/wasi-sdk-34") # scripts/fetch-toolchains.sh
     endif()
 endif()
 # Make the prefix visible to try_compile projects too

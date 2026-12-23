@@ -1,0 +1,36 @@
+#!/bin/bash
+# build-port.sh <port checkout> [bundle name]: build a port into build/bundles/<name>.wclap
+#
+# A port has wclap/CMakeLists.txt, which builds module.wasm with the threaded toolchain and, if it calls
+# circuit_forge_editor(), ui/ with Emscripten. A port whose module comes from its own build system has wclap/module.sh
+# instead for that half: it gets the build folder and the bundle folder to fill.
+set -euo pipefail
+forge=$(cd "$(dirname "$0")/.." && pwd)
+port=$(cd "$1" && pwd)
+name=${2:-$(basename "$port")}
+build=$forge/build/$name
+bundle=$forge/build/bundles/$name.wclap
+tools=$forge/.toolchains
+jobs=${JOBS:-6}
+export CIRCUIT_FORGE=$forge WASI_SDK_PREFIX=${WASI_SDK_PREFIX:-$tools/wasi-sdk-34} JOBS=$jobs
+rm -rf "$bundle" && mkdir -p "$bundle"
+
+merge() { cp -R "$1"/*.wclap/. "$bundle/"; }
+
+if [ -x "$port/wclap/module.sh" ]; then
+    "$port/wclap/module.sh" "$build-module" "$bundle"
+else
+    cmake -S "$port/wclap" -B "$build-module" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIRCUIT_FORGE="$forge" \
+        -DCMAKE_TOOLCHAIN_FILE="$forge/cmake/toolchain-threaded.cmake"
+    ninja -C "$build-module" -j"$jobs"
+    merge "$build-module"
+fi
+
+if grep -q '^ *circuit_forge_editor(' "$port/wclap/CMakeLists.txt"; then
+    # shellcheck disable=SC1091
+    . "$tools/emsdk-7.0.0/emsdk_env.sh" >/dev/null 2>&1
+    emcmake cmake -S "$port/wclap" -B "$build-editor" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIRCUIT_FORGE="$forge"
+    ninja -C "$build-editor" -j"$jobs"
+    merge "$build-editor"
+fi
+echo "$bundle"

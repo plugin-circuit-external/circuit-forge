@@ -32,7 +32,8 @@ async function start() {
     node.port.onmessage = event => fromWorklet(event.data)
 
     const bytes = await (await fetch(`${bundle}/module.wasm`)).arrayBuffer()
-    node.port.postMessage({type: "load", bytes}, [bytes])
+    const pluginIndex = Number(new URLSearchParams(location.search).get("plugin") || 0)
+    node.port.postMessage({type: "load", bytes, pluginIndex}, [bytes])
     updateAudioButton()
 }
 

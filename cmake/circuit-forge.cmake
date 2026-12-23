@@ -7,11 +7,14 @@
 # worklet: the host creates the shared memory there and refuses `wasi.thread-spawn` with a negative result (see
 # test-host/). toolchain-single.cmake builds a non-shared module, only as a reference to compare against.
 #
+# scripts/fetch-toolchains.sh downloads the compilers, JUCE and CLAP; scripts/build-port.sh runs both configurations.
+#
 # CIRCUIT_FORGE_VARIANT is "threaded", "editor" or "single" (the reference).
 
 option(CIRCUIT_FORGE_EXCEPTIONS "C++ exceptions (the original wclap-bridge refuses modules that contain them)" ON)
 
 get_filename_component(CIRCUIT_FORGE_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+set(CIRCUIT_FORGE_CLAP "${CIRCUIT_FORGE_ROOT}/.toolchains/clap-1.2.10/include" CACHE PATH "CLAP 1.2.10 include directory")
 
 if(EMSCRIPTEN)
     set(CIRCUIT_FORGE_VARIANT editor)
