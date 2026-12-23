@@ -1,0 +1,368 @@
+diff --git a/modules/juce_audio_formats/juce_audio_formats.cpp b/modules/juce_audio_formats/juce_audio_formats.cpp
+index d72b20a..8bbf699 100644
+--- a/modules/juce_audio_formats/juce_audio_formats.cpp
++++ b/modules/juce_audio_formats/juce_audio_formats.cpp
+@@ -47,6 +47,12 @@
+ 
+ #include "juce_audio_formats.h"
+ 
++#if defined (__wasi__)
++ // libFLAC includes these inside a namespace; include them here first
++ #include <sys/stat.h>
++ #include <unistd.h>
++#endif
++
+ //==============================================================================
+ #if JUCE_MAC
+  #include <AudioToolbox/AudioToolbox.h>
+diff --git a/modules/juce_audio_processors/utilities/juce_PluginHostType.cpp b/modules/juce_audio_processors/utilities/juce_PluginHostType.cpp
+index a975808..d3e78e1 100644
+--- a/modules/juce_audio_processors/utilities/juce_PluginHostType.cpp
++++ b/modules/juce_audio_processors/utilities/juce_PluginHostType.cpp
+@@ -332,6 +332,7 @@ PluginHostType::HostType PluginHostType::getHostType()
+ 
+    #elif JUCE_IOS
+    #elif JUCE_ANDROID
++   #elif JUCE_WASM
+    #else
+     #error
+    #endif
+diff --git a/modules/juce_core/files/juce_File.cpp b/modules/juce_core/files/juce_File.cpp
+index 22cb66b..7c114d2 100644
+--- a/modules/juce_core/files/juce_File.cpp
++++ b/modules/juce_core/files/juce_File.cpp
+@@ -200,8 +200,10 @@ String File::parseAbsolutePath (const String& p)
+             // expand a name of type "~dave/abc"
+             auto userName = path.substring (1).upToFirstOccurrenceOf ("/", false, false);
+ 
++           #if ! defined (__wasi__) // no user database
+             if (auto* pw = getpwnam (userName.toUTF8()))
+                 path = addTrailingSeparator (pw->pw_dir) + path.fromFirstOccurrenceOf ("/", false, false);
++           #endif
+         }
+     }
+     else if (! path.startsWithChar (getSeparatorChar()))
+diff --git a/modules/juce_core/juce_core.cpp b/modules/juce_core/juce_core.cpp
+index 0c3c250..d1d9feb 100644
+--- a/modules/juce_core/juce_core.cpp
++++ b/modules/juce_core/juce_core.cpp
+@@ -85,6 +85,9 @@
+  #endif
+ 
+  #if JUCE_WASM
++  #if defined (__EMSCRIPTEN__)
++   #include <emscripten.h>
++  #endif
+   #include <stdio.h>
+   #include <sys/types.h>
+   #include <sys/socket.h>
+@@ -105,13 +108,19 @@
+   #endif
+  #endif
+ 
+- #include <pwd.h>
++ #if ! defined (__wasi__)
++  #include <pwd.h>
++ #endif
+  #include <fcntl.h>
+- #include <netdb.h>
++ #if ! defined (__wasi__)
++  #include <netdb.h>
++ #endif
+  #include <arpa/inet.h>
+  #include <netinet/tcp.h>
+  #include <sys/time.h>
+- #include <net/if.h>
++ #if ! defined (__wasi__)
++  #include <net/if.h>
++ #endif
+  #include <sys/ioctl.h>
+ 
+  #if ! (JUCE_ANDROID || JUCE_WASM) && __has_include (<execinfo.h>)
+@@ -212,7 +221,9 @@
+ 
+ //==============================================================================
+ #if ! JUCE_WINDOWS && (! JUCE_ANDROID || __ANDROID_API__ >= 24)
+- #include "native/juce_IPAddress_posix.h"
++ #if ! defined (__wasi__) // no sockets or host names
++  #include "native/juce_IPAddress_posix.h"
++ #endif
+ #endif
+ 
+ //==============================================================================
+diff --git a/modules/juce_core/native/juce_SharedCode_posix.h b/modules/juce_core/native/juce_SharedCode_posix.h
+index 9ba3985..1fb6bf4 100644
+--- a/modules/juce_core/native/juce_SharedCode_posix.h
++++ b/modules/juce_core/native/juce_SharedCode_posix.h
+@@ -735,13 +735,13 @@ String juce_getOutputFromCommand (const String& command)
+ #endif
+ 
+ //==============================================================================
+-#if JUCE_IOS
++#if JUCE_IOS || JUCE_WASM
+ class InterProcessLock::Pimpl
+ {
+ public:
+     Pimpl (const String&, int)  {}
+ 
+-    int handle = 1, refCount = 1;  // on iOS just fake success
++    int handle = 1, refCount = 1;  // on iOS just fake success, on wasm there is no other process
+ };
+ 
+ #else
+@@ -900,10 +900,14 @@ class PosixSchedulerPriority
+ public:
+     static PosixSchedulerPriority findCurrentSchedulerAndPriority()
+     {
++       #if defined (__wasi__) // the host schedules wasi threads
++        return { 0, 0 };
++       #else
+         int scheduler{};
+         sched_param param{};
+         pthread_getschedparam (pthread_self(), &scheduler, &param);
+         return { scheduler, param.sched_priority };
++       #endif
+     }
+ 
+     static PosixSchedulerPriority getNativeSchedulerAndPriority (const Optional<Thread::RealtimeOptions>& rt,
+@@ -913,6 +917,7 @@ public:
+ 
+         const auto priority = [&]
+         {
++           #if ! defined (__wasi__)
+             if (isRealtime)
+             {
+                 const auto min = jmax (0, sched_get_priority_min (SCHED_RR));
+@@ -920,6 +925,7 @@ public:
+ 
+                 return jmap (rt->getPriority(), 0, 10, min, max);
+             }
++           #endif
+ 
+             // We only use this helper if we're on an old macos/ios platform that might
+             // still respect legacy pthread priorities for SCHED_OTHER.
+diff --git a/modules/juce_core/native/juce_SystemStats_wasm.cpp b/modules/juce_core/native/juce_SystemStats_wasm.cpp
+index 2ab1d7f..5c4494a 100644
+--- a/modules/juce_core/native/juce_SystemStats_wasm.cpp
++++ b/modules/juce_core/native/juce_SystemStats_wasm.cpp
+@@ -35,6 +35,17 @@
+ namespace juce
+ {
+ 
++static double wasmMillisecondsNow() noexcept
++{
++   #if defined (__EMSCRIPTEN__)
++    return emscripten_get_now();
++   #else
++    timespec t {};
++    clock_gettime (CLOCK_MONOTONIC, &t);
++    return (double) t.tv_sec * 1000.0 + (double) t.tv_nsec / 1.0e6;
++   #endif
++}
++
+ void Logger::outputDebugString (const String& text)
+ {
+     std::cerr << text << std::endl;
+@@ -68,12 +79,12 @@ void CPUInformation::initialise() noexcept
+ //==============================================================================
+ uint32 juce_millisecondsSinceStartup() noexcept
+ {
+-    return static_cast<uint32> (emscripten_get_now());
++    return static_cast<uint32> (wasmMillisecondsNow());
+ }
+ 
+ int64 Time::getHighResolutionTicks() noexcept
+ {
+-    return static_cast<int64> (emscripten_get_now() * 1'000.0);
++    return static_cast<int64> (wasmMillisecondsNow() * 1'000.0);
+ }
+ 
+ int64 Time::getHighResolutionTicksPerSecond() noexcept
+@@ -83,7 +94,7 @@ int64 Time::getHighResolutionTicksPerSecond() noexcept
+ 
+ double Time::getMillisecondCounterHiRes() noexcept
+ {
+-    return emscripten_get_now();
++    return wasmMillisecondsNow();
+ }
+ 
+ bool Time::setSystemTimeToThisTime() const
+diff --git a/modules/juce_core/native/juce_ThreadPriorities_native.h b/modules/juce_core/native/juce_ThreadPriorities_native.h
+index 6f63365..7f497c0 100644
+--- a/modules/juce_core/native/juce_ThreadPriorities_native.h
++++ b/modules/juce_core/native/juce_ThreadPriorities_native.h
+@@ -66,7 +66,7 @@ struct ThreadPriorities
+         { Thread::Priority::background, AndroidThreadPriority::THREAD_PRIORITY_BACKGROUND },
+        #endif
+ 
+-       #if JUCE_LINUX || JUCE_BSD
++       #if JUCE_LINUX || JUCE_BSD || JUCE_WASM
+         { Thread::Priority::highest,    0 },
+         { Thread::Priority::high,       0 },
+         { Thread::Priority::normal,     0 },
+diff --git a/modules/juce_core/system/juce_TargetPlatform.h b/modules/juce_core/system/juce_TargetPlatform.h
+index 7850b4c..eab6a36 100644
+--- a/modules/juce_core/system/juce_TargetPlatform.h
++++ b/modules/juce_core/system/juce_TargetPlatform.h
+@@ -208,6 +208,18 @@
+   #endif
+ #endif
+ 
++//==============================================================================
++#if JUCE_WASM
++  // wasm is little endian, 32-bit pointers (wasm32) unless memory64 is in use.
++  #define JUCE_LITTLE_ENDIAN 1
++
++  #if defined (__wasm64__)
++    #define JUCE_64BIT 1
++  #else
++    #define JUCE_32BIT 1
++  #endif
++#endif
++
+ //==============================================================================
+ // Compiler type macros.
+ 
+diff --git a/modules/juce_core/time/juce_Time.cpp b/modules/juce_core/time/juce_Time.cpp
+index 6fa9aa3..434264b 100644
+--- a/modules/juce_core/time/juce_Time.cpp
++++ b/modules/juce_core/time/juce_Time.cpp
+@@ -389,6 +389,8 @@ String Time::getTimeZone() const
+         _get_tzname (&length, name, sizeof (name) - 1, i);
+         zone[i] = name;
+     }
++   #elif defined (__wasi__) // no time zone database
++    zone[0] = zone[1] = "UTC";
+    #else
+     tzset();
+ 
+diff --git a/modules/juce_data_structures/app_properties/juce_PropertiesFile.cpp b/modules/juce_data_structures/app_properties/juce_PropertiesFile.cpp
+index 749e8b8..92d88a3 100644
+--- a/modules/juce_data_structures/app_properties/juce_PropertiesFile.cpp
++++ b/modules/juce_data_structures/app_properties/juce_PropertiesFile.cpp
+@@ -98,7 +98,7 @@ File PropertiesFile::Options::getDefaultFile() const
+     if (folderName.isNotEmpty())
+         dir = dir.getChildFile (folderName);
+ 
+-   #elif JUCE_LINUX || JUCE_BSD || JUCE_ANDROID
++   #elif JUCE_LINUX || JUCE_BSD || JUCE_ANDROID || JUCE_WASM
+     auto dir = File (commonToAllUsers ? "/var" : "~")
+                       .getChildFile (folderName.isNotEmpty() ? folderName
+                                                              : ("." + applicationName));
+diff --git a/modules/juce_events/timers/juce_Timer.cpp b/modules/juce_events/timers/juce_Timer.cpp
+index ce45c31..1e57a1b 100644
+--- a/modules/juce_events/timers/juce_Timer.cpp
++++ b/modules/juce_events/timers/juce_Timer.cpp
+@@ -181,6 +181,12 @@ public:
+ 
+     void callTimersSynchronously()
+     {
++       #if JUCE_WASM
++        // No timer thread on wasm: the host's frame callback advances the countdowns here.
++        const auto now = Time::getMillisecondCounter();
++        getTimeUntilFirstTimer ((int) (now - std::exchange (lastSynchronousCall, now)));
++       #endif
++
+         callTimers();
+     }
+ 
+@@ -188,8 +194,10 @@ public:
+     {
+         const LockType::ScopedLockType sl (lock);
+ 
++       #if ! JUCE_WASM
+         if (! isThreadRunning())
+             startThread (Thread::Priority::high);
++       #endif
+ 
+         // Trying to add a timer that's already here - shouldn't get to this point,
+         // so if you get this assertion, let me know!
+@@ -251,6 +259,10 @@ public:
+ private:
+     LockType lock;
+ 
++   #if JUCE_WASM
++    uint32 lastSynchronousCall = Time::getMillisecondCounter();
++   #endif
++
+     struct TimerCountdown
+     {
+         Timer* timer;
+diff --git a/modules/juce_gui_basics/components/juce_Component.cpp b/modules/juce_gui_basics/components/juce_Component.cpp
+index 1a6dfc6..d4e7251 100644
+--- a/modules/juce_gui_basics/components/juce_Component.cpp
++++ b/modules/juce_gui_basics/components/juce_Component.cpp
+@@ -2313,11 +2313,21 @@ void Component::mouseDrag  (const MouseEvent&)          {}
+ void Component::mouseMove  (const MouseEvent&)          {}
+ void Component::mouseDoubleClick (const MouseEvent&)    {}
+ 
++#if JUCE_WASM
++ // juce_webclap: set when a wheel event reached a window without being used (webclap::wheel returns it, the page
++ // passes such events on to its host, which may scroll)
++ bool webclapWheelUnused = false;
++#endif
++
+ void Component::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& wheel)
+ {
+     // the base class just passes this event up to the nearest enabled ancestor
+     if (auto* enabledComponent = findFirstEnabledAncestor (getParentComponent()))
+         enabledComponent->mouseWheelMove (e.getEventRelativeTo (enabledComponent), wheel);
++   #if JUCE_WASM
++    else
++        webclapWheelUnused = true;
++   #endif
+ }
+ 
+ void Component::mouseMagnify (const MouseEvent& e, float magnifyAmount)
+diff --git a/modules/juce_gui_basics/juce_gui_basics.cpp b/modules/juce_gui_basics/juce_gui_basics.cpp
+index 5e0246c..62bb094 100644
+--- a/modules/juce_gui_basics/juce_gui_basics.cpp
++++ b/modules/juce_gui_basics/juce_gui_basics.cpp
+@@ -252,6 +252,10 @@
+   #include "native/juce_ContentSharer_android.cpp"
+  #endif
+ 
++#elif JUCE_WASM
++ // Provided by circuit-forge modules/wclap_juce (single-threaded, canvas-backed platform layer).
++ #include <wclap_juce/native/windowing.cpp>
++
+ #endif
+ 
+ //==============================================================================
+diff --git a/modules/juce_gui_basics/lookandfeel/juce_LookAndFeel.cpp b/modules/juce_gui_basics/lookandfeel/juce_LookAndFeel.cpp
+index 74dae7d..473b8c6 100644
+--- a/modules/juce_gui_basics/lookandfeel/juce_LookAndFeel.cpp
++++ b/modules/juce_gui_basics/lookandfeel/juce_LookAndFeel.cpp
+@@ -191,7 +191,7 @@ void LookAndFeel::setUsingNativeAlertWindows (bool shouldUseNativeAlerts)
+ 
+ bool LookAndFeel::isUsingNativeAlertWindows()
+ {
+-   #if JUCE_LINUX || JUCE_BSD
++   #if JUCE_LINUX || JUCE_BSD || JUCE_WASM
+     return false; // not available currently
+    #else
+     return useNativeAlertWindows;
+diff --git a/modules/juce_gui_basics/menus/juce_PopupMenu.cpp b/modules/juce_gui_basics/menus/juce_PopupMenu.cpp
+index a213894..31825b6 100644
+--- a/modules/juce_gui_basics/menus/juce_PopupMenu.cpp
++++ b/modules/juce_gui_basics/menus/juce_PopupMenu.cpp
+@@ -983,6 +983,19 @@ struct MenuWindow final : public Component, private AsyncUpdater
+                 if (numColumns > 1)
+                     layoutMenuItems (biggestSpace - 4, maxMenuHeight, widthToUse, heightToUse);
+ 
++               #if JUCE_WASM
++                // A menu with column breaks of its own keeps them, and may still not fit beside its parent: then it
++                // would be placed over the parent, which the mouse could no longer reach. The canvas is often that
++                // small (a plugin window), so drop the breaks and let the menu fit, scrolling if it must.
++                if (widthToUse > biggestSpace)
++                {
++                    for (auto* item : items)
++                        item->item.shouldBreakAfter = false;
++
++                    layoutMenuItems (biggestSpace - 4, maxMenuHeight, widthToUse, heightToUse);
++                }
++               #endif
++
+                 tendTowardsRight = (parentArea.getRight() - target.getRight()) >= (target.getX() - parentArea.getX());
+             }
+ 

@@ -1,0 +1,2 @@
+# JUCE has CRLF files: a patch must keep its bytes
+patches/*.patch -text
