@@ -57,6 +57,7 @@ jobs:
         env:
           BROWSERS: ${{ matrix.browsers }}
           NO_SOUND_CARD: ${{ runner.os == 'Windows' && '1' || '' }}
+          NO_GPU: ${{ runner.os == 'Windows' && '1' || '' }}
         run: |
           mkdir bundles
           failed=0

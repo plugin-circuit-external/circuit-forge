@@ -6,7 +6,8 @@
 // In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
 //
 // BROWSERS="webkit" runs only some of them, PLUGINS is the number of plugins in the bundle. NO_SOUND_CARD=1 for a machine
-// without one, where Firefox starts no audio: what needs it is then reported as not checked, not as failed.
+// without one, where Firefox starts no audio: what needs it is then reported as not checked, not as failed. NO_GPU=1 for Windows without a graphics card: Firefox then draws WebGL in
+// software (WARP) instead of refusing it.
 //
 // Not covered: meters that stand still, menus.
 import {existsSync, mkdirSync, readFileSync} from "fs"
@@ -238,7 +239,8 @@ async function checkPlugin(name, browser, index) {
 
 const count = Number(process.env.PLUGINS || 1)
 const launch = {chromium: {args: ["--autoplay-policy=no-user-gesture-required"]},
-    firefox: {firefoxUserPrefs: {"media.autoplay.default": 0, "media.autoplay.blocking_policy": 0}}, webkit: {}}
+    firefox: {firefoxUserPrefs: {"media.autoplay.default": 0, "media.autoplay.blocking_policy": 0,
+        ...process.env.NO_GPU && {"webgl.force-enabled": true, "webgl.angle.force-warp": true}}}, webkit: {}}
 let failed = false, threads = 0
 const names = process.env.BROWSERS?.split(" ") ?? Object.keys(launch)
 if (names.some(name => !launch[name])) throw new Error(`unknown browser in BROWSERS: ${names}`)
