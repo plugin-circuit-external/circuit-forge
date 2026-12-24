@@ -3,10 +3,18 @@
 //
 //     <div id="wrapper"><canvas id="canvas" tabindex="0"></canvas></div>   (DPF's web backend looks for this)
 //     startWebclapDpf()
+//
+// highDpi: false is for UIs that ignore getScaleFactor(): the browser enlarges them, a bit soft, instead of showing them
+// at half their size on a high-DPI screen.
 "use strict"
 
-function startWebclapDpf({onReady, onError} = {}) {
+function startWebclapDpf({highDpi = true, onReady, onError} = {}) {
     const canvas = document.getElementById("canvas")
+    if (!highDpi) Object.defineProperty(window, "devicePixelRatio", {value: 1})
+
+    // An editor is opaque: with alpha the page would show through wherever something translucent is drawn
+    const getContext = canvas.getContext
+    canvas.getContext = (type, attributes) => getContext.call(canvas, type, {...attributes, alpha: false})
     const pending = []
     let module = null, failed = false, lastIdle = 0
 
@@ -47,6 +55,27 @@ function startWebclapDpf({onReady, onError} = {}) {
     window.addEventListener("keydown", e => {
         if (e.key === "F5" || e.key === "F12" || (e.metaKey || e.ctrlKey) && /^[rwtlqn]$/i.test(e.key)) e.stopImmediatePropagation()
     }, true)
+
+    // Another screen or zoom level: the page can keep its size, so there may be no resize event
+    const watchScale = () => matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", () => {
+        window.dispatchEvent(new Event("resize"))
+        watchScale()
+    }, {once: true})
+    if (highDpi) watchScale()
+
+    // DPF's file dialog never hears that it was cancelled and stays open for good
+    document.addEventListener("cancel", e => {
+        if (e.target.type !== "file" || !e.target.onchange) return
+        Object.defineProperty(e.target, "files", {value: null})
+        e.target.onchange()
+    })
+
+    // DGL can't rebuild its textures and shaders. The plugin's state is in the module, so the page starts over
+    canvas.addEventListener("webglcontextlost", e => {
+        e.preventDefault() // asks for a new context
+        failed = true
+    })
+    canvas.addEventListener("webglcontextrestored", () => location.reload())
 
     createWebclapUI({
         canvas,
