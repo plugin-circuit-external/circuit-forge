@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       name:
-        description: Name of the bundle, without .wclap
+        description: Name of the bundle, without .wclap. Several, separated by spaces, if the port makes more than one
         type: string
         required: true
       submodules:
@@ -65,16 +65,19 @@ jobs:
       - name: Build
         env:
           NAME: ${{ inputs.name }}
-        run: JOBS=$(nproc) circuit-forge/scripts/build-port.sh port "$NAME"
+        run: for name in $NAME; do JOBS=$(nproc) circuit-forge/scripts/build-port.sh port "$name"; done
       - name: Metadata and notices
         env:
           NAME: ${{ inputs.name }}
           VERSION: ${{ steps.version.outputs.version }}
-        run: circuit-forge/scripts/port-metadata.sh port "$NAME" "$VERSION"
+        run: for name in $NAME; do circuit-forge/scripts/port-metadata.sh port "$name" "$VERSION"; done
       - name: Check
         env:
           NAME: ${{ inputs.name }}
-        run: circuit-forge/scripts/check-port.sh "circuit-forge/build/bundles/$NAME.wclap"
+        run: |
+          failed=0
+          for name in $NAME; do circuit-forge/scripts/check-port.sh "circuit-forge/build/bundles/$name.wclap" || failed=1; done
+          exit $failed
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -83,7 +86,7 @@ jobs:
       - name: Pack
         env:
           NAME: ${{ inputs.name }}
-        run: circuit-forge/scripts/pack-port.py "circuit-forge/build/bundles/$NAME.wclap" release
+        run: for name in $NAME; do circuit-forge/scripts/pack-port.py "circuit-forge/build/bundles/$name.wclap" release; done
       - uses: actions/upload-artifact@v4
         with:
           name: release
@@ -104,5 +107,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          notes=$(jq -r '"\(.title) for WebCLAP hosts, made from \(.upstream.repository) at \(.upstream.commit). \(.upstream.changes)\n\nBuilt from \(.source.repository)/tree/\(.source.commit) with \(.source.kit.repository)/tree/\(.source.kit.commit). Licence: \(.license), all parts and their licences are in the JSON file and in THIRD-PARTY.txt inside the bundle."' ./*.json)
+          notes=$(jq -rs '(map(.title) | join(", ")) as $titles | .[0] | "\($titles) for WebCLAP hosts, made from \(.upstream.repository) at \(.upstream.commit). \(.upstream.changes)\n\nBuilt from \(.source.repository)/tree/\(.source.commit) with \(.source.kit.repository)/tree/\(.source.kit.commit). Licence: \(.license), all parts and their licences are in the JSON file and in THIRD-PARTY.txt inside each bundle."' ./*.json)
           gh release create "$VERSION" ./* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --notes "$notes"

@@ -1,0 +1,147 @@
+diff --git a/dgl/src/NanoVG.cpp b/dgl/src/NanoVG.cpp
+--- a/dgl/src/NanoVG.cpp
++++ b/dgl/src/NanoVG.cpp
+@@ -1165,6 +1165,10 @@
+     onNanoDisplay();
+     displayChildren();
+     NanoVG::endFrame();
++   #ifdef DGL_USE_OPENGL3
++    // NanoVG leaves without a program, the sub-widgets come next
++    glUseProgram(reinterpret_cast<const OpenGL3GraphicsContext&>(getGraphicsContext()).program);
++   #endif
+ }
+ 
+ template class NanoBaseWidget<TopLevelWidget>;
+diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
+--- a/dgl/src/OpenGL3.cpp
++++ b/dgl/src/OpenGL3.cpp
+@@ -491,6 +491,10 @@
+ 
+     static const float trans[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+     glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, trans);
++   #else
++    // GLES 2 draws images whose size is not a power of two only like this
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    #endif
+ 
+     glPixelStorei(GL_PACK_ALIGNMENT, 1);
+@@ -740,6 +744,9 @@
+ 
+         static const float trans[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+         glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, trans);
++       #else
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        #endif
+ 
+         glPixelStorei(GL_PACK_ALIGNMENT, 1);
+@@ -774,26 +781,19 @@
+         pData->isReady = true;
+     }
+ 
+-    GLfloat x, y, w, h;
++    // corners in pixels, clockwise around the middle as in the OpenGL2 variant
++    const double w2 = getWidth() / 2.0, h2 = getHeight() / 2.0;
++    const double angle = pData->rotationAngle != 0 ? normValue * pData->rotationAngle * M_PI / 180.0 : 0.0;
++    const double c = std::cos(angle), sn = std::sin(angle);
++    const auto px = [&](const double x, const double y) {
++        return static_cast<GLfloat>((w2 + x * c - y * sn) / gl3context.width * 2 - 1);
++    };
++    const auto py = [&](const double x, const double y) {
++        return static_cast<GLfloat>((h2 + x * sn + y * c) / gl3context.height * -2 + 1);
++    };
+ 
+-    if (pData->rotationAngle != 0)
+-    {
+-        // TODO
+-        x = -1;
+-        y = 1;
+-        w = (static_cast<double>(getWidth()) / gl3context.width) * 2;
+-        h = (static_cast<double>(getHeight()) / gl3context.height) * -2;
+-    }
+-    else
+-    {
+-        x = -1;
+-        y = 1;
+-        w = (static_cast<double>(getWidth()) / gl3context.width) * 2;
+-        h = (static_cast<double>(getHeight()) / gl3context.height) * -2;
+-    }
+-
+     const GLfloat vertices[] = {
+-        x, y, x, y + h, x + w, y + h, x + w, y,
++        px(-w2, -h2), py(-w2, -h2), px(-w2, h2), py(-w2, h2), px(w2, h2), py(w2, h2), px(w2, -h2), py(w2, -h2),
+         0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, 0.f,
+     };
+     glBindBuffer(GL_ARRAY_BUFFER, gl3context.buffers[0]);
+@@ -815,8 +815,6 @@
+     glUniform1i(gl3context.usingTexture, 0);
+     glBindBuffer(GL_ARRAY_BUFFER, 0);
+     glBindTexture(GL_TEXTURE_2D, 0);
+-
+-    glDisable(GL_BLEND);
+ }
+ 
+ template class ImageBaseKnob<OpenGLImage>;
+@@ -1010,9 +1008,13 @@
+     OpenGL3GraphicsContext& gl3context = reinterpret_cast<OpenGL3GraphicsContext&>(graphicsContext);
+     const PuglArea size = puglGetSizeHint(view, PUGL_CURRENT_SIZE);
+ 
+-    gl3context.width = size.width;
+-    gl3context.height = size.height;
++    gl3context.width = size.width / autoScaleFactor;
++    gl3context.height = size.height / autoScaleFactor;
+     glUseProgram(gl3context.program);
++    glEnable(GL_BLEND);
++    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++
++    glViewport(0, 0, static_cast<GLsizei>(size.width), static_cast<GLsizei>(size.height));
+ }
+ 
+ void Window::PrivateData::endContext()
+diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
+--- a/dgl/src/pugl-extra/wasm.c
++++ b/dgl/src/pugl-extra/wasm.c
+@@ -638,11 +638,12 @@
+   const long canvasY = wheelEvent->mouse.canvasY;
+ #else
+   const char* const className = view->world->strings[PUGL_CLASS_NAME];
+-  const double canvasX = wheelEvent->mouse.canvasX - EM_ASM_INT({
++  // canvasX and canvasY are always 0 in current Emscripten versions
++  const double canvasX = wheelEvent->mouse.clientX - EM_ASM_DOUBLE({
+     var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
+     return canvasWrapper.getBoundingClientRect().x;
+   }, className);
+-  const double canvasY = wheelEvent->mouse.canvasY - EM_ASM_INT({
++  const double canvasY = wheelEvent->mouse.clientY - EM_ASM_DOUBLE({
+     var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
+     return canvasWrapper.getBoundingClientRect().y;
+   }, className);
+@@ -650,18 +651,20 @@
+ 
+   PuglEvent event = {{PUGL_SCROLL, 0}};
+   event.scroll.time  = wheelEvent->mouse.timestamp / 1e3;
+-  event.scroll.x     = canvasX;
+-  event.scroll.y     = canvasY;
+-  event.scroll.xRoot = wheelEvent->mouse.screenX;
+-  event.scroll.yRoot = wheelEvent->mouse.screenY;
++  event.scroll.x     = canvasX * scaleFactor;
++  event.scroll.y     = canvasY * scaleFactor;
++  event.scroll.xRoot = wheelEvent->mouse.screenX * scaleFactor;
++  event.scroll.yRoot = wheelEvent->mouse.screenY * scaleFactor;
+   event.scroll.state = translateModifiers(wheelEvent->mouse.ctrlKey,
+                                           wheelEvent->mouse.shiftKey,
+                                           wheelEvent->mouse.altKey,
+                                           wheelEvent->mouse.metaKey);
+   event.scroll.direction = PUGL_SCROLL_SMOOTH;
+-  // FIXME handle wheelEvent->deltaMode
+-  event.scroll.dx = wheelEvent->deltaX * 0.01 * scaleFactor;
+-  event.scroll.dy = -wheelEvent->deltaY * 0.01 * scaleFactor;
++  // lines (Firefox with a mouse wheel) and pages count as 33 and 800 pixels
++  const double unit = wheelEvent->deltaMode == DOM_DELTA_LINE ? 33.0
++                    : wheelEvent->deltaMode == DOM_DELTA_PAGE ? 800.0 : 1.0;
++  event.scroll.dx = wheelEvent->deltaX * unit * 0.01 * scaleFactor;
++  event.scroll.dy = -wheelEvent->deltaY * unit * 0.01 * scaleFactor;
+ 
+   return puglDispatchEventWithContext(view, &event) == PUGL_SUCCESS ? EM_TRUE : EM_FALSE;
+ }

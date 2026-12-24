@@ -17,6 +17,14 @@
  #error "The DSP runs in another module: DISTRHO_PLUGIN_WANT_DIRECT_ACCESS must be 0"
 #endif
 
+void glColor4f(const float red, const float green, const float blue, const float alpha)
+{
+    GLint program = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+    if (program != 0) // DGL's: NanoVG's is only bound while it draws
+        glUniform4f(glGetUniformLocation(static_cast<GLuint>(program), "color"), red, green, blue, alpha);
+}
+
 START_NAMESPACE_DISTRHO
 
 // DistrhoUtils.cpp's. Files the plugin ships are at /resources

@@ -4,6 +4,7 @@
 # A port has wclap/CMakeLists.txt, which builds module.wasm with the threaded toolchain and, if it calls
 # circuit_forge_editor() or circuit_forge_dpf_editor(), ui/ with Emscripten. A port whose module comes from its own build system has wclap/module.sh
 # instead for that half: it gets the build folder and the bundle folder to fill.
+# A port with several bundles is built once for each: wclap/CMakeLists.txt finds the name in CIRCUIT_FORGE_BUNDLE.
 set -euo pipefail
 forge=$(cd "$(dirname "$0")/.." && pwd)
 port=$(cd "$1" && pwd)
@@ -21,6 +22,7 @@ if [ -x "$port/wclap/module.sh" ]; then
     "$port/wclap/module.sh" "$build-module" "$bundle"
 else
     cmake -S "$port/wclap" -B "$build-module" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIRCUIT_FORGE="$forge" \
+        -DCIRCUIT_FORGE_BUNDLE="$name" \
         -DCMAKE_TOOLCHAIN_FILE="$forge/cmake/toolchain-threaded.cmake"
     ninja -C "$build-module" -j"$jobs"
     merge "$build-module"
@@ -29,7 +31,8 @@ fi
 if grep -Eq '^ *circuit_forge_(dpf_)?editor\(' "$port/wclap/CMakeLists.txt"; then
     # shellcheck disable=SC1091
     . "$tools/emsdk-7.0.0/emsdk_env.sh" >/dev/null 2>&1
-    emcmake cmake -S "$port/wclap" -B "$build-editor" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIRCUIT_FORGE="$forge"
+    emcmake cmake -S "$port/wclap" -B "$build-editor" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCIRCUIT_FORGE="$forge" \
+        -DCIRCUIT_FORGE_BUNDLE="$name"
     ninja -C "$build-editor" -j"$jobs"
     merge "$build-editor"
 fi

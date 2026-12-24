@@ -5,7 +5,8 @@ WebGL in the page. Read [PORTING.md](../PORTING.md) first, this is only what is 
 
 Everything here was tried with DPF commit `461ea6d45d842d273ae4d53ad5490e43459419cc` (the one in Cardinal 26.02), Emscripten
 7.0.0 and wasi-sdk 34, on two plugins: Cardinal Synth and [examples/dpf-example](../examples/dpf-example). In headless
-Chromium, Firefox and WebKit on macOS. What nobody tried is marked **untested**. Dragonfly Reverb was not looked at yet.
+Chromium, Firefox and WebKit on macOS. What nobody tried is marked **untested**. Dragonfly Reverb (four plugins) has DPF
+`4238e1c`.
 
 ## What the kit has
 
@@ -17,7 +18,8 @@ Chromium, Firefox and WebKit on macOS. What nobody tried is marked **untested**.
 | `modules/wclap_dpf/editor.cpp` | `DISTRHO::UI` in the page, instead of `DistrhoUIMain.cpp` |
 | `modules/wclap_dpf/editor.h` | `sendToPlugin`, `receiveFromPlugin`: the page's end of your own messages |
 | `modules/wclap_dpf/page/` | the page: `index.html` (replaceable) and `webclap-dpf.js` (WebGL context, frames, messages) |
-| `patches/dpf-461ea6d-gles.patch` | fixes for DGL's GLES and web code, applied to a copy in the build folder |
+| `patches/dpf-<commit>-gles.patch` | fixes for DGL's GLES and web code, one for each DPF version that differs there. The one that fits is applied to a copy in the build folder |
+| `modules/wclap_dpf/gl1.h` | `glColor4f` for UIs that call it themselves |
 | `modules/wclap_core/memfs.*` | optional files in memory for modules that read resources by path: `circuit_forge_memfs()` |
 | `examples/dpf-example/` | small plugin with everything a plain port needs; also a test of the kit |
 
@@ -62,8 +64,10 @@ endif()
 The page's canvas has the size of `DISTRHO_UI_DEFAULT_WIDTH` and `_HEIGHT`. Set both: without them the host gets 640 x 480
 until the UI reports its size (**untested**).
 
-Several plugins from one repository, as in Dragonfly Reverb, are several bundles: one `wclap/CMakeLists.txt` builds one.
-Giving each its own folder should work (**untested**).
+Several plugins from one repository, as in Dragonfly Reverb, are several bundles, built one after the other from the same
+`wclap/CMakeLists.txt`: `scripts/build-port.sh <port> <name>` passes the name as `CIRCUIT_FORGE_BUNDLE`. The workflow's `name` takes
+all names, separated by spaces, and `wclap/port.toml` has a `[bundle.<name>]` for each with its title and description. They
+are released together.
 
 The example builds with `DPF=<DPF checkout> scripts/build-port.sh examples/dpf-example`.
 
@@ -174,14 +178,14 @@ DGL's `OpenGL3.cpp` for OpenGL ES 2, so the page needs WebGL 1. `UI gles3` selec
 These are bugs of DPF's GLES variant and could go upstream. A person decides that.
 
 **Another DPF version.** The plugin's own DPF is used, since its version is part of the plugin. If the patch doesn't fit, configuring stops.
-Then apply it by hand to a copy, save the result as `patches/dpf-<commit>-gles.patch` and select it in
-`_circuit_forge_dpf_patched`. Older versions may also lack what `editor.cpp`, `plugin.cpp` and the file list in the CMake function expect
-(for example `OpenGL3.cpp`). All versions but the one above are **untested**.
+Then apply one by hand to a copy and save the result as `patches/dpf-<commit>-gles.patch`: configuring takes the one that fits. Older versions may also lack what `editor.cpp`, `plugin.cpp` and the file list in the CMake function expect
+(for example `OpenGL3.cpp`). All versions but the two above are **untested**.
 
 ## Not supported
 
 - `DISTRHO_PLUGIN_WANT_DIRECT_ACCESS 1`, see above.
-- UIs that call old OpenGL themselves (`glBegin`, `glVertex2f`, `glEnd`): GLES doesn't have them, linking fails.
+- UIs that call old OpenGL themselves (`glBegin`, `glVertex2f`, `glEnd`): GLES doesn't have them, compiling fails. Only `glColor4f` before
+  `Rectangle::draw(context)` works.
 - States that are file names (`kStateIsFilenamePath`, `requestStateFile`): the page warns in its console and returns false. Read
   the file in the page and send its contents.
 - Cairo and Vulkan UIs, external and embedded foreign windows, web views in the UI, more than one window.

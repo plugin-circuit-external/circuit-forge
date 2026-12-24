@@ -44,6 +44,8 @@ paths = ["libs/lua"]
 notice = ["libs/lua/src/lua.h:420-441"]    # a file, lines of it, or kit:licenses/fonts/OFL-1.1.txt
 ```
 
+A port with several bundles has a `[bundle.<name>]` for each, with what differs there: usually `title` and `description`.
+
 `notice` of a source file without lines takes its first comment. Without `notice`, the entry only corrects the name, licence
 or address of something that has a licence file.
 

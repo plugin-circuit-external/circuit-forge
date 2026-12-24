@@ -37,7 +37,7 @@ SPDX = [
     ("Unlicense", r"This is free and unencumbered software released into the public domain"), ("CC0-1.0", r"CC0 1\.0 Universal"),
     ("libpng-2.0", r"PNG Reference Library License version 2"),
     ("HPND", r"Permission is hereby granted, without written agreement and without\s+license or royalty fees"),
-    ("BSD-3-Clause", r"Redistribution and use in source and binary forms.*(Neither the names?|names? of .{0,80}may not be used to\s+endorse)"),
+    ("BSD-3-Clause", r"Redistribution and use in source and binary forms.*(Neither the (author|names?)|names? of .{0,80}may not be used to\s+endorse)"),
     ("BSD-2-Clause", r"Redistribution and use in source and binary forms"),
     ("Zlib", r"This software is provided ['‘`\"]*as-is['’`\"]*, without any express or implied\s+warranty"),
     ("ISC", r"Permission to use, copy, modify, and(/or)? distribute this software for any\s+purpose with or without fee"),
@@ -96,8 +96,9 @@ def or_later(licence, files):
 def copyrights(text):
     lines = [re.sub(r"\s+", " ", line).strip(" */#-") for line in text.splitlines()]
     found = [line for line in lines if re.match(r"(portions )?(copyright|\(c\)|©).*(\d{4}|\(c\)|©)", line, re.I)]
-    # Licences that carry their own copyright line
-    return list(dict.fromkeys(line for line in found if "Free Software Foundation" not in line and len(line) < 200))
+    # Not the licences' own copyright line, nor the sample they give
+    return list(dict.fromkeys(line for line in found if "Free Software Foundation" not in line and len(line) < 200
+                              and not re.search(r"[<{\[](year|yyyy|owner|name of)", line)))
 
 
 @functools.cache
@@ -224,6 +225,10 @@ def main():
     port, name = Path(sys.argv[1]).resolve(), sys.argv[2]
     plugins = json.loads(Path(sys.argv[3]).read_text())
     config = tomllib.loads((port / "wclap/port.toml").read_text())
+    bundles = config.pop("bundle", {})  # a port with several: [bundle.<name>] has what differs
+    if bundles and name not in bundles:
+        fail(f"{name}: wclap/port.toml has no [bundle.{name}]")
+    config |= bundles.get(name, {})
     bundle = FORGE / f"build/bundles/{name}.wclap"
     builds = [build for half in ("module", "editor") if (build := FORGE / f"build/{name}-{half}").is_dir()]
 

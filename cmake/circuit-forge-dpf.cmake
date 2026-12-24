@@ -16,14 +16,23 @@ set(_wclap_dpf "${CIRCUIT_FORGE_ROOT}/modules/wclap_dpf")
 # The editor compiles a copy of DPF with the fixes for DGL's GLES backend: the plugin's own checkout stays as it is
 function(_circuit_forge_dpf_patched out)
     set(copy "${CMAKE_BINARY_DIR}/dpf")
-    set(patch "${CIRCUIT_FORGE_ROOT}/patches/dpf-461ea6d-gles.patch")
     file(REMOVE_RECURSE "${copy}.new")
     file(COPY "${CIRCUIT_FORGE_DPF}/dgl" "${CIRCUIT_FORGE_DPF}/distrho" "${CIRCUIT_FORGE_DPF}/LICENSE" DESTINATION "${copy}.new" PATTERN ".git" EXCLUDE)
-    execute_process(COMMAND patch -p1 --forward --batch --input "${patch}" WORKING_DIRECTORY "${copy}.new"
-        RESULT_VARIABLE failed OUTPUT_VARIABLE log ERROR_VARIABLE log)
-    if(failed)
-        message(FATAL_ERROR "${patch} doesn't fit ${CIRCUIT_FORGE_DPF}, see docs/dpf.md:\n${log}")
+    # One patch for each version of DPF that differs there: the one that fits completely
+    set(patch "")
+    file(GLOB candidates "${CIRCUIT_FORGE_ROOT}/patches/dpf-*-gles.patch")
+    foreach(candidate IN LISTS candidates)
+        execute_process(COMMAND patch -p1 --forward --batch --dry-run --input "${candidate}" WORKING_DIRECTORY "${copy}.new"
+            RESULT_VARIABLE failed OUTPUT_QUIET ERROR_QUIET)
+        if(NOT failed)
+            set(patch "${candidate}")
+        endif()
+    endforeach()
+    if(NOT patch)
+        message(FATAL_ERROR "No patches/dpf-*-gles.patch fits ${CIRCUIT_FORGE_DPF}, see docs/dpf.md")
     endif()
+    execute_process(COMMAND patch -p1 --forward --batch --input "${patch}" WORKING_DIRECTORY "${copy}.new"
+        OUTPUT_QUIET COMMAND_ERROR_IS_FATAL ANY)
     file(COPY "${copy}.new/" DESTINATION "${copy}")
     file(REMOVE_RECURSE "${copy}.new")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${patch}")
@@ -65,7 +74,8 @@ function(circuit_forge_dpf_editor target)
     _circuit_forge_dpf_common(${target} "${ARG_INFO}" "${dpf}")
     target_include_directories(${target} PRIVATE "${src}/pugl-upstream/include")
     target_compile_definitions(${target} PRIVATE DGL_OPENGL DGL_USE_OPENGL3 DGL_USE_GLES DGL_USE_${gles} HAVE_DGL HAVE_OPENGL)
-    target_compile_options(${target} PRIVATE ${CIRCUIT_FORGE_COMPILE_OPTIONS})
+    target_compile_options(${target} PRIVATE ${CIRCUIT_FORGE_COMPILE_OPTIONS}
+        "SHELL:$<$<COMPILE_LANGUAGE:CXX>:-include \"${_wclap_dpf}/gl1.h\">")
     target_link_options(${target} PRIVATE ${CIRCUIT_FORGE_COMPILE_OPTIONS}
         -sMODULARIZE=1 -sEXPORT_NAME=createWebclapUI -sENVIRONMENT=web -sEXPORT_EXCEPTION_HANDLING_HELPERS=1
         -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=64MB -sSTACK_SIZE=2MB -sFILESYSTEM=1
