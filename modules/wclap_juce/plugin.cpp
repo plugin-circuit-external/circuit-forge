@@ -293,7 +293,10 @@ struct Extensions
             if (parameter == nullptr)
                 return false;
             const auto label = parameter->parameter->getLabel();
-            copy (text, size, (parameter->parameter->getText ((float) value, 128) + (label.isEmpty() ? "" : " " + label)).trim());
+            auto shown = parameter->parameter->getText ((float) value, 128).trim();
+            if (label.isNotEmpty() && ! shown.endsWith (label)) // some plugins put the unit into both
+                shown << " " << label;
+            copy (text, size, shown);
             return true;
         },
         [] (const clap_plugin_t* p, clap_id id, const char* text, double* value)

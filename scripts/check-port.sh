@@ -26,7 +26,11 @@ python3 "$forge/tools/check-module.py" "$bundle" || failed=1
 echo "== native host"
 native ours "$(cd "${WCLAP_BRIDGE:-$forge/../wclap-bridge}" && pwd)" || failed=1
 grep -E '^(ok  |FAIL) ' "$out/host-check-ours.log" || { echo "FAIL crashed or timed out, see $out"; failed=1; }
-plugins=$(grep -cE '^(ok  |FAIL) ' "$out/host-check-ours.log")
+HOME=$out/home perl -e 'alarm 240; exec @ARGV' "$forge/build/host-check-ours/host-check" --realtime "$bundle" \
+    >"$out/realtime.log" 2>&1 || failed=1
+echo "== real time, main thread busy"
+grep -E '^(ok  |FAIL) ' "$out/realtime.log" || { echo "FAIL crashed or timed out, see $out"; failed=1; }
+plugins=$(grep -E '^(ok  |FAIL) ' "$out/host-check-ours.log" | grep -vc 'peak memory')
 
 if [ -n "${WCLAP_BRIDGE_UPSTREAM:-}" ]; then
     echo "== original bridge"

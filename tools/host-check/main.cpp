@@ -1,8 +1,16 @@
 // host-check <bundle.wclap>: for every plugin: create, activate, 2 s of audio with a note on its own thread while the
 // main thread reads parameters and saves the state, then a state round trip. Prints one line per plugin; exit code 0 if all passed.
+// Also fails if the process needed more than 4 GB: one oversized function can take the native compiler over 10 GB
+// (only seen on a first load: start with an empty compile cache).
+//
+// host-check --realtime <bundle.wclap>: for every plugin, 1.5 s each of the main thread formatting parameter texts,
+// loading states and doing an editor's usual reads, while a paced audio thread with real-time priority plays notes in
+// 128-sample blocks. A block that takes longer than it lasts, or that the bridge skipped, fails.
 #include "wclap-bridge.h"
 
 #include <clap/clap.h>
+
+#include <sys/resource.h>
 
 #include <atomic>
 #include <chrono>
@@ -13,10 +21,19 @@
 #include <thread>
 #include <vector>
 
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/thread_policy.h>
+#else
+#include <pthread.h>
+#include <sched.h>
+#endif
+
 namespace {
 
 constexpr double sampleRate = 48000;
-constexpr uint32_t blockSize = 256;
+constexpr uint32_t blockSize = 256; // the largest; the real-time run uses 128
 
 const void *hostExtension(const clap_host *, const char *) { return nullptr; }
 void hostRequest(const clap_host *) {}
@@ -129,7 +146,7 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 	if (saveFailed) return "state save failed while processing";
 	load = busy.count() / 2 * 100;
 	rms = samples ? std::sqrt(sum / double(samples)) : 0;
-	if (samples && rms == 0) return "silent";
+	if (samples && rms < 1e-5) return "silent"; // -100 dB, like the web check
 
 	if (state) {
 		std::string first, second;
@@ -141,12 +158,145 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 	return nullptr;
 }
 
+bool makeRealtime(double periodMs) {
+#ifdef __APPLE__
+	mach_timebase_info_data_t base;
+	mach_timebase_info(&base);
+	auto ticks = [&](double ms) { return uint32_t(ms * 1e6 * base.denom / base.numer); };
+	thread_time_constraint_policy_data_t policy{ticks(periodMs), ticks(periodMs * 0.5), ticks(periodMs * 0.9), 1};
+	return thread_policy_set(pthread_mach_thread_np(pthread_self()), THREAD_TIME_CONSTRAINT_POLICY,
+		reinterpret_cast<thread_policy_t>(&policy), THREAD_TIME_CONSTRAINT_POLICY_COUNT) == KERN_SUCCESS;
+#else
+	(void)periodMs;
+	sched_param priority{};
+	priority.sched_priority = 70;
+	return pthread_setschedparam(pthread_self(), SCHED_FIFO, &priority) == 0;
+#endif
+}
+
+uint64_t skippedBlocks() {
+#ifdef HOST_CHECK_SKIPPED_BLOCKS // only our bridge counts them
+	return wclap_audio_skipped_blocks();
+#else
+	return 0;
+#endif
+}
+
+struct RealtimeResult {
+	int blocks = 0, late = 0;
+	uint64_t skipped = 0;
+	double worstMs = 0;
+	bool priority = false;
+};
+
+const char *checkRealtime(const clap_plugin *plugin, const char *scenario, RealtimeResult &result) {
+	using clock = std::chrono::steady_clock;
+	constexpr uint32_t frames = 128;
+	constexpr double blockMs = 1000.0 * frames / sampleRate;
+	auto ext = [&](const char *id) { return plugin->get_extension(plugin, id); };
+	auto *params = static_cast<const clap_plugin_params *>(ext(CLAP_EXT_PARAMS));
+	auto *state = static_cast<const clap_plugin_state *>(ext(CLAP_EXT_STATE));
+	auto *ports = static_cast<const clap_plugin_audio_ports *>(ext(CLAP_EXT_AUDIO_PORTS));
+	std::vector<clap_param_info> infos;
+	for (uint32_t i = 0; params && i < params->count(plugin); ++i)
+		if (clap_param_info info{}; params->get_info(plugin, i, &info)) infos.push_back(info);
+	Ports inputs(plugin, ports, true), outputs(plugin, ports, false);
+	if (!plugin->activate(plugin, sampleRate, 1, blockSize)) return "activate failed";
+
+	std::atomic<bool> running{true};
+	const char *error = nullptr, *mainError = nullptr;
+	const uint64_t skippedBefore = skippedBlocks();
+	std::thread audio([&] {
+		result.priority = makeRealtime(blockMs);
+		if (!plugin->start_processing(plugin)) error = "start_processing failed";
+		Events events;
+		events.notes.reserve(1);
+		const int notePeriod = int(0.25 * sampleRate / frames); // a note every 250 ms, held for half of it
+		auto next = clock::now();
+		for (int64_t block = 0; !error && running; ++block) {
+			events.notes.clear();
+			const int at = int(block % notePeriod);
+			if (at == 0 || at == notePeriod / 2)
+				events.notes.push_back({{sizeof(clap_event_note), 0, CLAP_CORE_EVENT_SPACE_ID,
+					uint16_t(at == 0 ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0,
+					int16_t(45 + block / notePeriod % 12), 0.8});
+			clap_process process{block * frames, frames, nullptr, inputs.buffers.data(), outputs.buffers.data(),
+				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, &events.out};
+			const auto start = clock::now();
+			if (plugin->process(plugin, &process) == CLAP_PROCESS_ERROR) error = "process returned an error";
+			const double ms = std::chrono::duration<double, std::milli>(clock::now() - start).count();
+			result.worstMs = std::fmax(result.worstMs, ms);
+			result.late += ms > blockMs;
+			++result.blocks;
+			next += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double, std::milli>(blockMs));
+			std::this_thread::sleep_until(next);
+		}
+		plugin->stop_processing(plugin);
+	});
+
+	std::this_thread::sleep_for(std::chrono::milliseconds(200));
+	const auto end = clock::now() + std::chrono::milliseconds(1500);
+	std::string saved;
+	size_t next = 0;
+	auto text = [&] {
+		char buffer[256];
+		const auto &info = infos[next++ % infos.size()];
+		params->value_to_text(plugin, info.id, info.default_value, buffer, sizeof(buffer));
+	};
+	if (!std::strcmp(scenario, "state")) {
+		if (state && !saveState(plugin, state, saved)) mainError = "state save failed while processing";
+		while (state && !mainError && clock::now() < end) {
+			if (!loadState(plugin, state, saved)) mainError = "state load failed while processing";
+			std::this_thread::sleep_for(std::chrono::milliseconds(100));
+		}
+	} else if (!std::strcmp(scenario, "texts")) {
+		while (!infos.empty() && clock::now() < end) text();
+	} else {
+		for (int tick = 0; !infos.empty() && clock::now() < end; ++tick) {
+			double value;
+			for (int i = 0; i < 4; ++i) params->get_value(plugin, infos[next++ % infos.size()].id, &value);
+			for (int i = 0; tick % 20 == 0 && i < 40; ++i) text(); // a parameter list scrolls
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+	}
+	running = false;
+	audio.join();
+	plugin->deactivate(plugin);
+	result.skipped = skippedBlocks() - skippedBefore;
+	return error ? error : mainError;
+}
+
+// One line for all scenarios. Late blocks get one more try: another program can cause those, but not skipped blocks.
+bool realtime(const clap_plugin *plugin, const char *id) {
+	if (!plugin || !plugin->init(plugin)) return std::printf("FAIL %s: init failed\n", id), false;
+	bool passed = true;
+	std::string line;
+	for (const char *scenario : {"texts", "state", "reads"}) {
+		RealtimeResult result;
+		const char *error = nullptr;
+		int tries = 0;
+		do {
+			result = {};
+			error = checkRealtime(plugin, scenario, result);
+		} while (!error && !result.skipped && result.late && ++tries < 2);
+		if (error || result.late || result.skipped) passed = false;
+		char part[200];
+		std::snprintf(part, sizeof(part), " %s: worst %.2f ms, %d late, %d skipped of %d%s%s%s;", scenario, result.worstMs,
+			result.late, int(result.skipped), result.blocks, tries == 1 ? " (2nd try)" : "",
+			result.priority ? "" : " (no real-time priority)", error ? error : "");
+		line += part;
+	}
+	std::printf("%s %s%s\n", passed ? "ok  " : "FAIL", id, line.c_str());
+	return passed;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
-	if (argc != 2) return std::fprintf(stderr, "usage: host-check <bundle.wclap>\n"), 2;
+	const bool onlyRealtime = argc == 3 && !std::strcmp(argv[1], "--realtime");
+	if (argc != 2 && !onlyRealtime) return std::fprintf(stderr, "usage: host-check [--realtime] <bundle.wclap>\n"), 2;
 	if (!wclap_global_init(0)) return std::puts("FAIL wclap_global_init"), 1;
-	void *handle = wclap_open(argv[1]);
+	void *handle = wclap_open(argv[argc - 1]);
 	char message[1024] = "couldn't open the bundle";
 	if (!handle || wclap_get_error(handle, message, sizeof(message))) return std::printf("FAIL load: %s\n", message), 1;
 	auto *factory = static_cast<const clap_plugin_factory *>(wclap_get_factory(handle, CLAP_PLUGIN_FACTORY_ID));
@@ -156,6 +306,12 @@ int main(int argc, char **argv) {
 	for (uint32_t i = 0; i < count; ++i) {
 		const std::string id = factory->get_plugin_descriptor(factory, i)->id;
 		const clap_plugin *plugin = factory->create_plugin(factory, &host, id.c_str());
+		if (onlyRealtime) {
+			failed += !realtime(plugin, id.c_str());
+			std::fflush(stdout);
+			if (plugin) plugin->destroy(plugin);
+			continue;
+		}
 		double rms = 0, load = 0;
 		uint32_t params = 0;
 		const char *error = plugin ? check(plugin, rms, params, load) : "create_plugin failed";
@@ -165,6 +321,17 @@ int main(int argc, char **argv) {
 		std::fflush(stdout);
 		failed += error != nullptr;
 		if (plugin) plugin->destroy(plugin);
+	}
+	if (!onlyRealtime) {
+		rusage usage{};
+		getrusage(RUSAGE_SELF, &usage);
+#ifdef __APPLE__
+		const double gigabytes = double(usage.ru_maxrss) / 1e9;
+#else
+		const double gigabytes = double(usage.ru_maxrss) / 1e6;
+#endif
+		std::printf("%s peak memory %.1f GB\n", gigabytes > 4 ? "FAIL" : "ok  ", gigabytes);
+		failed += gigabytes > 4;
 	}
 	wclap_close(handle);
 	wclap_global_deinit();

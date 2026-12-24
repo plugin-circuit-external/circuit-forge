@@ -43,6 +43,7 @@ function(circuit_forge_module target)
     cmake_parse_arguments(ARG "" "BUNDLE" "" ${ARGN})
     target_compile_options(${target} PRIVATE ${CIRCUIT_FORGE_COMPILE_OPTIONS})
     target_link_options(${target} PRIVATE
+        --no-wasm-opt # clang runs any wasm-opt it finds in PATH: the module must not depend on that
         -mexec-model=reactor ${CIRCUIT_FORGE_LINK_EXCEPTIONS}
         -Wl,--max-memory=2147483648 -Wl,-z,stack-size=1048576 -Wl,--export-table -Wl,--growable-table
         -Wl,--export=clap_entry -Wl,--export=malloc -Wl,--export=free
