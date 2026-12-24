@@ -9,7 +9,8 @@ For whoever ports the next one, person or agent. One port at a time, from start 
 2. **Fork folder.** Clone next to `circuit-forge`, branch `wclap` from the latest release tag. Fetch only the submodules
    you need. The plugin's JUCE is not used, ours is.
 3. **`wclap/` folder.** Copy it from the closest port: RipplerX (JUCE), OB-Xf (JUCE, files and themes, state beside
-   parameters), Signalsmith Basics (no JUCE, HTML editor), Six Sines (has its own CLAP build: `module.sh`).
+   parameters), Signalsmith Basics (no JUCE, HTML editor), Six Sines (has its own CLAP build: `module.sh`),
+   `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)).
 4. **Build and check**: `scripts/build-port.sh ../<name>`, `scripts/check-port.sh build/bundles/<name>.wclap`.
 5. **Look at the screenshots** in `build/checks/<name>/`, and try what the check can't know: presets, menus, settings that
    aren't parameters.
@@ -27,7 +28,7 @@ parameters, ids or state format.
 ## Give up when
 
 The same problem survives three different attempts, the licence is unclear, or the plugin needs something a WCLAP doesn't
-have (its own OpenGL context, a network service, a closed library). Write down why, leave the branch, take the next one.
+have (its own OpenGL context, except in DPF's editors, a network service, a closed library). Write down why, leave the branch, take the next one.
 
 ## Known traps
 
@@ -40,7 +41,8 @@ have (its own OpenGL context, a network service, a closed library). Write down w
 | `Operating system currently not supported` (ghc::filesystem) | Use `std::filesystem` through a shim header, with `-fno-char8_t` if the code expects `u8string()` to be a `std::string` |
 | `_Float16 is not supported` (simde) | `SIMDE_FLOAT16_API=1` |
 | The original wclap-bridge refuses the module | C++ exceptions. Fine for now; `CIRCUIT_FORGE_EXCEPTIONS OFF` if the plugin needs none |
-| Files are missing in the module | `module.wasm` has no file system to rely on. Patches and themes belong to the editor (`--preload-file`) and reach the module as state |
+| Files are missing in the module | `module.wasm` has no file system to rely on. Patches and themes belong to the editor (`--preload-file`) and reach the module as state. If the code reads them by path in many places, `circuit_forge_memfs()` puts them into the module |
+| No screenshots, but `PASS` | The module offers no `clap.gui`, so the check takes it for a plugin without editor |
 
 ## Limits
 
