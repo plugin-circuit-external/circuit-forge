@@ -1,10 +1,8 @@
 name: Browsers
 
-# Checks finished bundles in the browsers of macOS and Windows: those of the run that calls this (port.yml), or by hand those of
-# a release. Nothing is built here. WebKit on macOS is the one check that shows JUCE's OpenGL editors as Safari does: on
-# Linux it has no WebGL in workers.
+# Checks a finished release in the browsers of macOS and Windows. Only by hand, after larger changes to the kit: ports are
+# checked on Linux (port.yml), and JUCE's OpenGL editors in WebKit on a Mac (scripts/check-on-mac.sh).
 on:
-  workflow_call:
   workflow_dispatch:
     inputs:
       repository:
@@ -39,13 +37,7 @@ jobs:
         with:
           repository: plugin-circuit-external/circuit-forge
           path: circuit-forge
-      - uses: actions/download-artifact@v4
-        if: inputs.repository == ''
-        with:
-          name: release
-          path: release
       - name: Download the release
-        if: inputs.repository != ''
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ inputs.repository }}

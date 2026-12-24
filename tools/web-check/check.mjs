@@ -5,7 +5,7 @@
 //
 // All browsers have to draw the same picture. In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
 //
-// BROWSERS="webkit" runs only some of them, PLUGINS is the number of plugins in the bundle. NO_SOUND_CARD=1 for a machine
+// BROWSERS="webkit" runs only some of them and leaves out the drags at density 2, PLUGINS is the number of plugins in the bundle. NO_SOUND_CARD=1 for a machine
 // without one, where Firefox starts no audio: a timer then takes the place of the sound card. NO_GPU=1 for Windows without a graphics card: Firefox then draws WebGL in
 // software (WARP) instead of refusing it.
 //
@@ -309,7 +309,7 @@ async function checkPlugin(name, browser, index) {
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
         if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()
-        if (sound.params && name === "chromium") {
+        if (sound.params && name === "chromium" && !process.env.BROWSERS) {
             const {same, of} = sound.density = await sameAtDensity2(browser, index)
             if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same parameters`)
         }

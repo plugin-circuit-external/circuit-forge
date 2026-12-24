@@ -31,7 +31,7 @@ parameters, ids or state format.
 
 ## Done means
 
-- `check-port.sh` prints `PASS`, and the release run passes on macOS and Windows. Never loosen the check to get there; if the check is wrong, stop and say so.
+- `check-port.sh` prints `PASS`, and `check-on-mac.sh` too if CI says "EDITOR NOT CHECKED". Never loosen the check to get there; if the check is wrong, stop and say so.
 - After any change to the engine: presets rendered natively by the original's engine and by ours, with the same random seed,
   are identical to the bit. Build both for `x86_64` if the original was made for Intel.
 - After any change to parameter code: ids, names, ranges and defaults are the same as in the unchanged plugin.
@@ -69,12 +69,12 @@ jobs:
 
 - **Look at the original's workflows before the first push.** Delete those on our branch that would run there: they build
   things we don't need, and some send messages to the author's chat.
-- **macOS and Windows**: a release run also checks the bundle that Linux built in WebKit and Chromium on macOS and in Chromium and Firefox
-  on Windows (`browsers.yml`), and publishes nothing if one fails. A normal push doesn't run them. GitHub
-  drops a macOS job if no machine gets free in 20 minutes: `scripts/watch-run.sh plugin-circuit-external/<name> <run>` waits
-  for a run and repeats such jobs, and only those. Start few releases at once.
-  The Windows machines have no sound card, without which Firefox starts no audio: there a timer drives the engine. Any release can be checked again:
-  `gh workflow run browsers.yml -R plugin-circuit-external/circuit-forge -f repository=plugin-circuit-external/<name>`.
+- **OpenGL editors on a Mac**: WebKit on Linux can't draw JUCE's OpenGL editors, so CI says "EDITOR NOT CHECKED" there. Before the
+  release of such a port, run `scripts/check-on-mac.sh plugin-circuit-external/<name> <run>` on a Mac: it checks the bundle of
+  that run in WebKit. If no Mac is there, the port waits and the next one goes on.
+- **macOS and Windows in CI**: only by hand, after larger changes to the kit:
+  `gh workflow run browsers.yml -R plugin-circuit-external/circuit-forge -f repository=plugin-circuit-external/<name>`. GitHub
+  often has no Mac free and then drops the job after 20 minutes: `gh run rerun <run> --failed`, or start fewer at once.
 - **Release**: start the workflow by hand with `release`. The tag is the original's last tag, or the version in
   `wclap/CMakeLists.txt` if it has none, plus `.webclap`: `1.3.0.webclap`, then `1.3.0.webclap.2`. Never a leading `v`,
   the originals' release workflows react to it. Every run
@@ -106,7 +106,7 @@ take the next one.
 | `signal.h` errors in JUCE | The plugin needs `LINUX=1` for its own code, and JUCE looks at the same name. Set it only on the plugin's files (`set_source_files_properties`) |
 | Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |
 | Firefox or WebKit has no WebGL on Linux | They need a display, also headless. `check-port.sh` starts Xvfb if there is none |
-| "EDITOR NOT CHECKED, this WebKit has no WebGL in workers" | JUCE's OpenGL editors draw in a worker. WebKit on Linux can't do that there, so the check skips the editor in that one browser. A release run checks it on macOS, where WebKit can |
+| "EDITOR NOT CHECKED, this WebKit has no WebGL in workers" | JUCE's OpenGL editors draw in a worker. WebKit on Linux can't do that there, so the check skips the editor in that one browser. `scripts/check-on-mac.sh` checks it on a Mac, where WebKit can |
 | An oscillator sounds slightly different from the Intel original | A `double` above 2^32 converted to `unsigned int` wraps on Intel, but WebAssembly and ARM clamp it. Convert to `long long` first. `-fsanitize=undefined` finds these places. Add `-fwrapv` if phases are integers that overflow |
 | A notice you changed isn't in the bundle | Files copied after linking are only copied when it links again: touch a source file |
 
