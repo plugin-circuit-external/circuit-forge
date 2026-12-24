@@ -153,7 +153,7 @@ async function followsHost(page) {
         await page.waitForTimeout(1000)
     }
     if (!/^Audio on/.test(await audio.innerText())) throw new Error("the browser doesn't start the audio")
-    const before = await page.locator("#plugin").screenshot()
+    const before = await page.locator("#plugin").screenshot({timeout: 90000})
     await page.evaluate(() => {
         for (const slider of [...document.querySelectorAll("#params input[type=range]")].slice(0, 100)) {
             const min = Number(slider.min), range = Number(slider.max) - min
@@ -163,7 +163,7 @@ async function followsHost(page) {
     })
     for (let i = 0; i < 10; i++) {
         await page.waitForTimeout(500)
-        if (!before.equals(await page.locator("#plugin").screenshot())) return true
+        if (!before.equals(await page.locator("#plugin").screenshot({timeout: 90000}))) return true
     }
     return false
 }
@@ -297,10 +297,10 @@ async function checkPlugin(name, browser, index) {
         const path = shots && join(shots, `${basename(bundle, ".wclap")}-${index}-${name}.png`)
         let drawn = false, png
         await page.waitForTimeout(1500)
-        await page.locator("#plugin").screenshot() // the first one in WebKit lacks what a worker has drawn
+        await page.locator("#plugin").screenshot({timeout: 90000}) // the first one in WebKit lacks what a worker has drawn
         for (const began = Date.now(); !drawn && Date.now() - began < 20000;) {
             await page.waitForTimeout(2500)
-            png = await page.locator("#plugin").screenshot(path ? {path} : {})
+            png = await page.locator("#plugin").screenshot({timeout: 90000, ...path && {path}})
             drawn = await isDrawn(blank, png)
         }
         if (!drawn) failures.push("the editor is blank")

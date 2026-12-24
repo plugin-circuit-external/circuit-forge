@@ -70,8 +70,9 @@ jobs:
 - **Look at the original's workflows before the first push.** Delete those on our branch that would run there: they build
   things we don't need, and some send messages to the author's chat.
 - **macOS and Windows**: a release run also checks the bundle that Linux built in WebKit and Chromium on macOS and in Chromium and Firefox
-  on Windows (`browsers.yml`), and publishes nothing if one fails. A normal push doesn't run them. If a job is
-  cancelled with "not acquired by Runner", GitHub had no machine: `gh run rerun <run> --failed` repeats only that job.
+  on Windows (`browsers.yml`), and publishes nothing if one fails. A normal push doesn't run them. GitHub
+  drops a macOS job if no machine gets free in 20 minutes: `scripts/watch-run.sh plugin-circuit-external/<name> <run>` waits
+  for a run and repeats such jobs, and only those. Start few releases at once.
   The Windows machines have no sound card, without which Firefox starts no audio: there a timer drives the engine. Any release can be checked again:
   `gh workflow run browsers.yml -R plugin-circuit-external/circuit-forge -f repository=plugin-circuit-external/<name>`.
 - **Release**: start the workflow by hand with `release`. The tag is the original's last tag, or the version in
