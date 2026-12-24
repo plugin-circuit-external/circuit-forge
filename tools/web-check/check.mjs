@@ -69,6 +69,25 @@ const coloursIn = async (page, png) => page.evaluate(async data => {
     return new Set(pixels).size
 }, png.toString("base64"))
 
+// Wide enough for the largest editor beside the test page's own controls. Those must never lie over the editor, or the
+// screenshots and drags reach them instead.
+const VIEWPORT = {width: 2600, height: 1500}
+
+// Waits for the editor: visible, not covered, and its page's loading text gone
+async function openEditor(page) {
+    const editor = page.locator("#plugin")
+    await editor.waitFor({state: "visible", timeout: 20000})
+    await page.frameLocator("#plugin").locator("#status").waitFor({state: "hidden", timeout: 90000})
+        .catch(() => {throw new Error("the editor is still loading after 90 s")})
+    await page.waitForTimeout(1000) // its first size
+    const covered = await page.evaluate(() => {
+        const box = document.getElementById("plugin").getBoundingClientRect(), points = []
+        for (let i = 1; i < 24; i++) points.push([box.left + box.width * i / 24, box.top + box.height / 2])
+        return points.some(([x, y]) => document.elementFromPoint(x, y)?.id !== "plugin")
+    })
+    if (covered) throw new Error("the test page's controls cover the editor")
+}
+
 // Moves the first 100 parameters from the host's side: the editor has to look different after that. An editor that is
 // never still passes without proving anything.
 async function followsHost(page) {
@@ -104,7 +123,7 @@ async function dragSomething(page) {
         await page.mouse.down()
         await page.mouse.move(x + 6, y - 40, {steps: 4})
         await page.mouse.up()
-        await page.waitForTimeout(60)
+        await page.waitForTimeout(150)
         if (await values() !== before) return true
         await page.keyboard.press("Escape") // a menu that opened
     }
@@ -113,10 +132,10 @@ async function dragSomething(page) {
 
 // Which parameters does each point of a grid change?
 async function dragMap(browser, index, density) {
-    const page = await browser.newPage({viewport: {width: 1500, height: 1000}, deviceScaleFactor: density})
+    const page = await browser.newPage({viewport: VIEWPORT, deviceScaleFactor: density})
     await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
-    await page.locator("#plugin").waitFor({state: "visible", timeout: 20000})
-    await page.waitForTimeout(6000)
+    await openEditor(page)
+    await page.waitForTimeout(3000)
     const values = () => page.evaluate(() => [...document.querySelectorAll("#params .param")].map(p => p.textContent))
     const box = await page.locator("#plugin").boundingBox(), map = new Map()
     let before = await values()
@@ -126,8 +145,13 @@ async function dragMap(browser, index, density) {
         await page.mouse.down()
         await page.mouse.move(x + 6, y - 40, {steps: 4})
         await page.mouse.up()
-        await page.waitForTimeout(60)
-        const now = await values(), changed = now.flatMap((text, i) => text === before[i] ? [] : [i])
+        // A slow machine needs a while to react, and must not count it for the next point
+        let now = before
+        for (const began = Date.now(); String(now) === String(before) && Date.now() - began < 800;) {
+            await page.waitForTimeout(60)
+            now = await values()
+        }
+        const changed = now.flatMap((text, i) => text === before[i] ? [] : [i])
         if (changed.length) map.set(`${row},${column}`, changed)
         before = now
         await page.keyboard.press("Escape")
@@ -152,12 +176,12 @@ async function checkPlugin(name, browser, index) {
     if (sound.effect && sound.db < -100) failures.push("silent")
     if (!sound.gui && existsSync(join(bundle, "ui"))) failures.push("has a ui/ folder, but the module offers no editor")
     if (sound.gui) {
-        const page = await browser.newPage({viewport: {width: 1500, height: 1000}})
+        const page = await browser.newPage({viewport: VIEWPORT})
         page.on("pageerror", e => failures.push(`page error: ${e}`))
         page.on("console", m => /\[webclap-ui\]|host ERROR/.test(m.text()) && failures.push(m.text().slice(0, 200)))
         await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
         if (await page.evaluate(() => crossOriginIsolated)) failures.push("the page is isolated, this checks nothing")
-        await page.locator("#plugin").waitFor({state: "visible", timeout: 20000}).catch(() => failures.push("no editor"))
+        await openEditor(page)
         // up to 20 s to draw: a large editor on a busy machine takes a while
         const path = shots && join(shots, `${basename(bundle, ".wclap")}-${index}-${name}.png`)
         let drawn = false
@@ -182,7 +206,8 @@ async function checkPlugin(name, browser, index) {
 
 const count = Number(process.env.PLUGINS || 1)
 const launch = {chromium: {args: ["--autoplay-policy=no-user-gesture-required"]},
-    firefox: {firefoxUserPrefs: {"media.autoplay.default": 0, "media.autoplay.blocking_policy": 0}}, webkit: {}}
+    // Firefox turns WebGL off on machines without a graphics card, though software drawing works
+    firefox: {firefoxUserPrefs: {"media.autoplay.default": 0, "media.autoplay.blocking_policy": 0, "webgl.force-enabled": true}}, webkit: {}}
 let failed = false, threads = 0
 await Promise.all(Object.keys(launch).map(async name => {
     const path = process.env[`${name.toUpperCase()}_PATH`]

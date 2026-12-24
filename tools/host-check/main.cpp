@@ -21,6 +21,8 @@
 #include <thread>
 #include <vector>
 
+#include <time.h>
+
 #ifdef __APPLE__
 #include <mach/mach.h>
 #include <mach/mach_time.h>
@@ -185,9 +187,15 @@ uint64_t skippedBlocks() {
 struct RealtimeResult {
 	int blocks = 0, late = 0;
 	uint64_t skipped = 0;
-	double worstMs = 0;
+	double worstMs = 0, worstCpuMs = 0; // of the same block: much less CPU time means that it was waiting
 	bool priority = false;
 };
+
+double threadCpuMs() {
+	timespec time{};
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+	return time.tv_sec * 1e3 + time.tv_nsec * 1e-6;
+}
 
 const char *checkRealtime(const clap_plugin *plugin, const char *scenario, RealtimeResult &result) {
 	using clock = std::chrono::steady_clock;
@@ -222,10 +230,11 @@ const char *checkRealtime(const clap_plugin *plugin, const char *scenario, Realt
 					int16_t(45 + block / notePeriod % 12), 0.8});
 			clap_process process{block * frames, frames, nullptr, inputs.buffers.data(), outputs.buffers.data(),
 				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, &events.out};
+			const double cpuStart = threadCpuMs();
 			const auto start = clock::now();
 			if (plugin->process(plugin, &process) == CLAP_PROCESS_ERROR) error = "process returned an error";
 			const double ms = std::chrono::duration<double, std::milli>(clock::now() - start).count();
-			result.worstMs = std::fmax(result.worstMs, ms);
+			if (ms > result.worstMs) result.worstMs = ms, result.worstCpuMs = threadCpuMs() - cpuStart;
 			result.late += ms > blockMs;
 			++result.blocks;
 			next += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double, std::milli>(blockMs));
@@ -280,8 +289,8 @@ bool realtime(const clap_plugin *plugin, const char *id) {
 			error = checkRealtime(plugin, scenario, result);
 		} while (!error && !result.skipped && result.late && ++tries < 2);
 		if (error || result.late || result.skipped) passed = false;
-		char part[200];
-		std::snprintf(part, sizeof(part), " %s: worst %.2f ms, %d late, %d skipped of %d%s%s%s;", scenario, result.worstMs,
+		char part[240];
+		std::snprintf(part, sizeof(part), " %s: worst %.2f ms (%.2f on the CPU), %d late, %d skipped of %d%s%s%s;", scenario, result.worstMs, result.worstCpuMs,
 			result.late, int(result.skipped), result.blocks, tries == 1 ? " (2nd try)" : "",
 			result.priority ? "" : " (no real-time priority)", error ? error : "");
 		line += part;

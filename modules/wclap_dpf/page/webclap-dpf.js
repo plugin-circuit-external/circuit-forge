@@ -77,6 +77,11 @@ function startWebclapDpf({highDpi = true, onReady, onError} = {}) {
     })
     canvas.addEventListener("webglcontextrestored", () => location.reload())
 
+    if (!getContext.call(document.createElement("canvas"), "webgl")) {
+        fail("This editor needs WebGL, which this browser has turned off or doesn't support.")
+        return
+    }
+
     createWebclapUI({
         canvas,
         print: () => {}, // DPF's web backend logs every call
