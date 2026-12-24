@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/plugin-circuit-external/circuit-forge/main/schema/webclap-metadata.schema.json",
+  "title": "WebCLAP metadata",
+  "description": "What a WebCLAP bundle contains, where its source is and under which licences its parts are. metadata.json inside the bundle, and the same with \"package\" beside the archive of a release.",
+  "type": "object",
+  "required": ["schemaVersion", "name", "title", "version", "description", "license", "bundleLicense", "licenseFiles", "source", "plugins", "thirdParty"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {"type": "string"},
+    "schemaVersion": {"const": 1},
+    "name": {"description": "Name of the bundle, without .wclap", "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "title": {"type": "string", "minLength": 1},
+    "version": {"description": "Version of the release, for a port the original's plus .webclap", "type": "string", "minLength": 1},
+    "description": {"type": "string", "minLength": 1},
+    "homepage": {"$ref": "#/$defs/url"},
+    "authors": {"description": "Who made the plugin. For a port: the original's authors", "type": "array", "items": {"type": "string"}, "minItems": 1},
+    "license": {"$ref": "#/$defs/spdx", "description": "Licence of the plugin's own code. The parts in thirdParty have theirs"},
+    "bundleLicense": {"$ref": "#/$defs/spdx", "description": "All licences that apply to the bundle together: license and those of thirdParty"},
+    "licenseFiles": {"description": "Files in the bundle with the licence and all notices", "type": "array", "items": {"type": "string"}, "minItems": 1},
+    "source": {
+      "description": "The exact source of this bundle",
+      "type": "object",
+      "required": ["repository", "commit"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"$ref": "#/$defs/url"},
+        "commit": {"$ref": "#/$defs/commit"},
+        "kit": {"$ref": "#/$defs/revision", "description": "The build kit"}
+      }
+    },
+    "upstream": {
+      "description": "For a port: what it was made from",
+      "type": "object",
+      "required": ["repository", "commit", "changes"],
+      "additionalProperties": false,
+      "properties": {
+        "repository": {"$ref": "#/$defs/url"},
+        "commit": {"$ref": "#/$defs/commit"},
+        "version": {"type": "string"},
+        "changes": {"description": "What was changed, in a sentence", "type": "string", "minLength": 1}
+      }
+    },
+    "plugins": {
+      "description": "As the module's CLAP factory lists them",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "vendor", "version", "features"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "name": {"type": "string", "minLength": 1},
+          "vendor": {"type": "string"},
+          "version": {"type": "string"},
+          "description": {"type": "string"},
+          "features": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "thirdParty": {
+      "description": "Everything else in the bundle: libraries, fonts, artwork, samples, the compilers' runtime",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "license"],
+        "additionalProperties": false,
+        "properties": {
+          "name": {"type": "string", "minLength": 1},
+          "kind": {"enum": ["library", "font", "artwork", "samples", "presets", "runtime"]},
+          "license": {"$ref": "#/$defs/spdx"},
+          "copyright": {"type": "array", "items": {"type": "string"}},
+          "url": {"$ref": "#/$defs/url"},
+          "revision": {"description": "Version or commit", "type": "string"},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "package": {
+      "description": "The archive of a release",
+      "type": "object",
+      "required": ["file", "size", "sha256"],
+      "additionalProperties": false,
+      "properties": {
+        "file": {"type": "string"},
+        "size": {"type": "integer", "minimum": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    }
+  },
+  "$defs": {
+    "url": {"type": "string", "pattern": "^https://"},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "spdx": {"description": "SPDX licence expression, LicenseRef-... for licences without an id", "type": "string", "pattern": "^[A-Za-z0-9.+() -]+$"},
+    "revision": {
+      "type": "object",
+      "required": ["repository", "commit"],
+      "additionalProperties": false,
+      "properties": {"repository": {"$ref": "#/$defs/url"}, "commit": {"$ref": "#/$defs/commit"}}
+    }
+  }
+}

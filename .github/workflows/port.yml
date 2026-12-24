@@ -27,7 +27,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 150
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -66,6 +66,11 @@ jobs:
         env:
           NAME: ${{ inputs.name }}
         run: JOBS=$(nproc) circuit-forge/scripts/build-port.sh port "$NAME"
+      - name: Metadata and notices
+        env:
+          NAME: ${{ inputs.name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: circuit-forge/scripts/port-metadata.sh port "$NAME" "$VERSION"
       - name: Check
         env:
           NAME: ${{ inputs.name }}
@@ -76,20 +81,13 @@ jobs:
           name: checks
           path: circuit-forge/build/checks
       - name: Pack
-        if: inputs.release
         env:
           NAME: ${{ inputs.name }}
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          cd circuit-forge/build/bundles
-          [ -f "$NAME.wclap/THIRD-PARTY.txt" ] || [ -d "$NAME.wclap/licenses" ] \
-              || { echo "::error::the bundle has no third-party notices, so it can't be released"; exit 1; }
-          tar czf "$GITHUB_WORKSPACE/$NAME-$VERSION.wclap.tar.gz" "$NAME.wclap"
+        run: circuit-forge/scripts/pack-port.py "circuit-forge/build/bundles/$NAME.wclap" release
       - uses: actions/upload-artifact@v4
-        if: inputs.release
         with:
           name: release
-          path: "*.wclap.tar.gz"
+          path: release
 
   release:
     if: inputs.release
@@ -106,5 +104,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.build.outputs.version }}
         run: |
-          gh release create "$VERSION" ./*.wclap.tar.gz -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" \
-              --notes "Built from $GITHUB_SHA with circuit-forge."
+          notes=$(jq -r '"\(.title) for WebCLAP hosts, made from \(.upstream.repository) at \(.upstream.commit). \(.upstream.changes)\n\nBuilt from \(.source.repository)/tree/\(.source.commit) with \(.source.kit.repository)/tree/\(.source.kit.commit). Licence: \(.license), all parts and their licences are in the JSON file and in THIRD-PARTY.txt inside the bundle."' ./*.json)
+          gh release create "$VERSION" ./* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --notes "$notes"

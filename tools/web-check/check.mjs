@@ -61,12 +61,15 @@ const render = async ({worklet, index}) => {
         cpu: (performance.now() - began) / 20}
 }
 
-const coloursIn = async (page, png) => page.evaluate(async data => {
+// Something else than an empty page or a line of text: those have one colour nearly everywhere
+const isDrawn = async (page, png) => page.evaluate(async data => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob())
     const context = new OffscreenCanvas(image.width, image.height).getContext("2d")
     context.drawImage(image, 0, 0)
     const pixels = new Uint32Array(context.getImageData(0, 0, image.width, image.height).data.buffer)
-    return new Set(pixels).size
+    const counts = new Map()
+    for (const pixel of pixels) counts.set(pixel, (counts.get(pixel) || 0) + 1)
+    return counts.size >= 16 && Math.max(...counts.values()) < 0.99 * pixels.length
 }, png.toString("base64"))
 
 // Wide enough for the largest editor beside the test page's own controls. Those must never lie over the editor, or the
@@ -77,6 +80,9 @@ const VIEWPORT = {width: 2600, height: 1500}
 async function openEditor(page) {
     const editor = page.locator("#plugin")
     await editor.waitFor({state: "visible", timeout: 20000})
+    // Before the page is there, nothing on it is visible either
+    const frame = await (await editor.elementHandle()).contentFrame()
+    await frame.waitForURL(url => String(url) !== "about:blank", {timeout: 20000})
     await page.frameLocator("#plugin").locator("#status").waitFor({state: "hidden", timeout: 90000})
         .catch(() => {throw new Error("the editor is still loading after 90 s")})
     await page.waitForTimeout(1000) // its first size
@@ -137,7 +143,7 @@ async function dragMap(browser, index, density) {
     await openEditor(page)
     await page.waitForTimeout(3000)
     const values = () => page.evaluate(() => [...document.querySelectorAll("#params .param")].map(p => p.textContent))
-    const box = await page.locator("#plugin").boundingBox(), map = new Map()
+    const box = await page.locator("#plugin").boundingBox(), map = new Map(), reactions = [] // ms
     let before = await values()
     for (let row = 1; row < 8; row++) for (let column = 1; column < 12; column++) {
         const x = box.x + box.width * column / 12, y = box.y + box.height * row / 8
@@ -147,10 +153,12 @@ async function dragMap(browser, index, density) {
         await page.mouse.up()
         // A slow machine needs a while to react, and must not count it for the next point
         let now = before
-        for (const began = Date.now(); String(now) === String(before) && Date.now() - began < 800;) {
+        const began = Date.now(), patience = reactions.length < 5 ? 800 : Math.min(800, Math.max(150, 3 * Math.max(...reactions)))
+        while (String(now) === String(before) && Date.now() - began < patience) {
             await page.waitForTimeout(60)
             now = await values()
         }
+        if (String(now) !== String(before)) reactions.push(Date.now() - began)
         const changed = now.flatMap((text, i) => text === before[i] ? [] : [i])
         if (changed.length) map.set(`${row},${column}`, changed)
         before = now
@@ -188,7 +196,7 @@ async function checkPlugin(name, browser, index) {
         for (const began = Date.now(); !drawn && Date.now() - began < 20000;) {
             await page.waitForTimeout(2500)
             const png = await page.locator("#plugin").screenshot(path ? {path} : {})
-            drawn = await coloursIn(blank, png) >= 16
+            drawn = await isDrawn(blank, png)
         }
         if (!drawn) failures.push("the editor is blank")
         if (!await dragSomething(page)) failures.push("dragging in the editor changed no parameter")
@@ -206,8 +214,7 @@ async function checkPlugin(name, browser, index) {
 
 const count = Number(process.env.PLUGINS || 1)
 const launch = {chromium: {args: ["--autoplay-policy=no-user-gesture-required"]},
-    // Firefox turns WebGL off on machines without a graphics card, though software drawing works
-    firefox: {firefoxUserPrefs: {"media.autoplay.default": 0, "media.autoplay.blocking_policy": 0, "webgl.force-enabled": true}}, webkit: {}}
+    firefox: {firefoxUserPrefs: {"media.autoplay.default": 0, "media.autoplay.blocking_policy": 0}}, webkit: {}}
 let failed = false, threads = 0
 await Promise.all(Object.keys(launch).map(async name => {
     const path = process.env[`${name.toUpperCase()}_PATH`]

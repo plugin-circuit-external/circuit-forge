@@ -8,7 +8,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update -qq
-        sudo apt-get install -y -qq ninja-build pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev pulseaudio libgl1-mesa-dri libegl1
+        sudo apt-get install -y -qq ninja-build pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev pulseaudio libgl1-mesa-dri libegl1 xvfb xauth python3-jsonschema
     - uses: actions/cache@v4
       with:
         path: circuit-forge/.toolchains

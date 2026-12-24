@@ -18,7 +18,7 @@ function(_circuit_forge_dpf_patched out)
     set(copy "${CMAKE_BINARY_DIR}/dpf")
     set(patch "${CIRCUIT_FORGE_ROOT}/patches/dpf-461ea6d-gles.patch")
     file(REMOVE_RECURSE "${copy}.new")
-    file(COPY "${CIRCUIT_FORGE_DPF}/dgl" "${CIRCUIT_FORGE_DPF}/distrho" DESTINATION "${copy}.new" PATTERN ".git" EXCLUDE)
+    file(COPY "${CIRCUIT_FORGE_DPF}/dgl" "${CIRCUIT_FORGE_DPF}/distrho" "${CIRCUIT_FORGE_DPF}/LICENSE" DESTINATION "${copy}.new" PATTERN ".git" EXCLUDE)
     execute_process(COMMAND patch -p1 --forward --batch --input "${patch}" WORKING_DIRECTORY "${copy}.new"
         RESULT_VARIABLE failed OUTPUT_VARIABLE log ERROR_VARIABLE log)
     if(failed)

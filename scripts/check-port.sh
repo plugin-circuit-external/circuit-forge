@@ -13,12 +13,10 @@ for bin in "$forge"/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$bin:$PATH; done
 
 # native <label> <bridge>: builds host-check against a bridge once, runs it with a home folder of its own
 native() {
-    local build=$forge/build/host-check-$1
-    [ -f "$build/build.ninja" ] || cmake -S "$forge/tools/host-check" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-        -DWCLAP_BRIDGE="$2" ${WASMTIME_CMAKE_ARGS:-} >"$out/host-check-$1-build.log" 2>&1
-    ninja -C "$build" host-check >>"$out/host-check-$1-build.log" 2>&1 || { echo "can't build host-check"; return 1; }
+    local check
+    check=$("$forge/scripts/build-host-check.sh" "$1" "$2" 2>"$out/host-check-$1-build.log") || { echo "can't build host-check"; return 1; }
     mkdir -p "$out/home"
-    HOME=$out/home perl -e 'alarm 120; exec @ARGV' "$build/host-check" "$bundle" >"$out/host-check-$1.log" 2>&1
+    HOME=$out/home perl -e 'alarm 120; exec @ARGV' "$check" "$bundle" >"$out/host-check-$1.log" 2>&1
 }
 
 echo "== module"
@@ -42,7 +40,10 @@ fi
 
 echo "== web page without isolation"
 [ -d "$forge/tools/web-check/node_modules" ] || npm --prefix "$forge/tools/web-check" install --silent
-PLUGINS=$plugins node "$forge/tools/web-check/check.mjs" "$bundle" "$out" || failed=1
+# Firefox has no WebGL on Linux without a display, not even headless
+display=()
+if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}" ]; then display=(xvfb-run -a -s "-screen 0 2700x1700x24"); fi
+PLUGINS=$plugins ${display[@]+"${display[@]}"} node "$forge/tools/web-check/check.mjs" "$bundle" "$out" || failed=1
 
 [ $failed = 0 ] && echo "PASS $(basename "$bundle")" || echo "FAIL $(basename "$bundle")"
 exit $failed

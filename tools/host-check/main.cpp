@@ -22,6 +22,10 @@
 #include <vector>
 
 #include <time.h>
+#ifdef __linux__
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 #ifdef __APPLE__
 #include <mach/mach.h>
@@ -188,8 +192,38 @@ struct RealtimeResult {
 	int blocks = 0, late = 0;
 	uint64_t skipped = 0;
 	double worstMs = 0, worstCpuMs = 0; // of the same block: much less CPU time means that it was waiting
+	double worstQueuedMs = 0; // of that, ready to run but without a CPU core (Linux only)
+	double loadMs = 0; // longest state load
 	bool priority = false;
+	std::string stuck; // what the audio thread was doing when a block got late (Linux only)
 };
+
+// How long the calling thread was ready to run without getting a CPU core
+double threadQueuedMs() {
+	double cpu = 0, queued = 0;
+	if (FILE *file = std::fopen("/proc/thread-self/schedstat", "r")) {
+		if (std::fscanf(file, "%lf %lf", &cpu, &queued) != 2) queued = 0;
+		std::fclose(file);
+	}
+	return queued * 1e-6;
+}
+
+// State and system call of a thread of this process, such as "S 202 ..." for one that sleeps on a futex on x86-64
+std::string threadActivity(long thread) {
+	std::string out;
+	for (const char *what : {"stat", "wchan", "syscall"}) {
+		char text[256] = "";
+		if (FILE *file = std::fopen(("/proc/self/task/" + std::to_string(thread) + "/" + what).c_str(), "r")) {
+			if (!std::fgets(text, sizeof(text), file)) text[0] = 0;
+			std::fclose(file);
+		}
+		std::string line = text;
+		if (what[1] == 't') line = line.rfind(')') == std::string::npos ? "" : line.substr(line.rfind(')') + 2, 1);
+		if (!line.empty() && line.back() == '\n') line.pop_back();
+		out += (out.empty() ? "" : " ") + line.substr(0, 60);
+	}
+	return out;
+}
 
 double threadCpuMs() {
 	timespec time{};
@@ -214,7 +248,12 @@ const char *checkRealtime(const clap_plugin *plugin, const char *scenario, Realt
 	std::atomic<bool> running{true};
 	const char *error = nullptr, *mainError = nullptr;
 	const uint64_t skippedBefore = skippedBlocks();
+	std::atomic<int64_t> blockStart{0}; // 0 between blocks
+	std::atomic<long> audioThread{0};
 	std::thread audio([&] {
+#ifdef __linux__
+		audioThread = syscall(SYS_gettid);
+#endif
 		result.priority = makeRealtime(blockMs);
 		if (!plugin->start_processing(plugin)) error = "start_processing failed";
 		Events events;
@@ -230,11 +269,14 @@ const char *checkRealtime(const clap_plugin *plugin, const char *scenario, Realt
 					int16_t(45 + block / notePeriod % 12), 0.8});
 			clap_process process{block * frames, frames, nullptr, inputs.buffers.data(), outputs.buffers.data(),
 				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, &events.out};
-			const double cpuStart = threadCpuMs();
+			const double cpuStart = threadCpuMs(), queuedStart = threadQueuedMs();
 			const auto start = clock::now();
+			blockStart = start.time_since_epoch().count();
 			if (plugin->process(plugin, &process) == CLAP_PROCESS_ERROR) error = "process returned an error";
 			const double ms = std::chrono::duration<double, std::milli>(clock::now() - start).count();
-			if (ms > result.worstMs) result.worstMs = ms, result.worstCpuMs = threadCpuMs() - cpuStart;
+			blockStart = 0;
+			if (ms > result.worstMs)
+				result.worstMs = ms, result.worstCpuMs = threadCpuMs() - cpuStart, result.worstQueuedMs = threadQueuedMs() - queuedStart;
 			result.late += ms > blockMs;
 			++result.blocks;
 			next += std::chrono::duration_cast<clock::duration>(std::chrono::duration<double, std::milli>(blockMs));
@@ -242,6 +284,20 @@ const char *checkRealtime(const clap_plugin *plugin, const char *scenario, Realt
 		}
 		plugin->stop_processing(plugin);
 	});
+
+#ifdef __linux__
+	std::thread watch([&] {
+		while (running) {
+			const int64_t start = blockStart;
+			if (start && std::chrono::duration<double, std::milli>(clock::now().time_since_epoch() - clock::duration(start)).count() > blockMs
+				&& result.stuck.size() < 200) {
+				const std::string activity = threadActivity(audioThread);
+				if (blockStart == start && result.stuck.find(activity) == std::string::npos) result.stuck += (result.stuck.empty() ? "" : " | ") + activity;
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+		}
+	});
+#endif
 
 	std::this_thread::sleep_for(std::chrono::milliseconds(200));
 	const auto end = clock::now() + std::chrono::milliseconds(1500);
@@ -255,7 +311,9 @@ const char *checkRealtime(const clap_plugin *plugin, const char *scenario, Realt
 	if (!std::strcmp(scenario, "state")) {
 		if (state && !saveState(plugin, state, saved)) mainError = "state save failed while processing";
 		while (state && !mainError && clock::now() < end) {
+			const auto start = clock::now();
 			if (!loadState(plugin, state, saved)) mainError = "state load failed while processing";
+			result.loadMs = std::fmax(result.loadMs, std::chrono::duration<double, std::milli>(clock::now() - start).count());
 			std::this_thread::sleep_for(std::chrono::milliseconds(100));
 		}
 	} else if (!std::strcmp(scenario, "texts")) {
@@ -270,6 +328,9 @@ const char *checkRealtime(const clap_plugin *plugin, const char *scenario, Realt
 	}
 	running = false;
 	audio.join();
+#ifdef __linux__
+	watch.join();
+#endif
 	plugin->deactivate(plugin);
 	result.skipped = skippedBlocks() - skippedBefore;
 	return error ? error : mainError;
@@ -294,6 +355,10 @@ bool realtime(const clap_plugin *plugin, const char *id) {
 			result.late, int(result.skipped), result.blocks, tries == 1 ? " (2nd try)" : "",
 			result.priority ? "" : " (no real-time priority)", error ? error : "");
 		line += part;
+		if (result.late) {
+			std::snprintf(part, sizeof(part), " [%.2f ms queued for a CPU, longest state load %.2f ms", result.worstQueuedMs, result.loadMs);
+			line += part + (result.stuck.empty() ? "" : ", audio thread: " + result.stuck) + "]";
+		}
 	}
 	std::printf("%s %s%s\n", passed ? "ok  " : "FAIL", id, line.c_str());
 	return passed;
@@ -301,15 +366,45 @@ bool realtime(const clap_plugin *plugin, const char *id) {
 
 } // namespace
 
+std::string json(const char *text) {
+	std::string out = "\"";
+	for (const char *c = text ? text : ""; *c; ++c) {
+		if (*c == '"' || *c == '\\') out += '\\', out += *c;
+		else if (static_cast<unsigned char>(*c) < 0x20) out += ' ';
+		else out += *c;
+	}
+	return out + '"';
+}
+
+// The factory's plugins as JSON, for metadata.json
+void list(const clap_plugin_factory *factory) {
+	std::string out = "[";
+	for (uint32_t i = 0; i < factory->get_plugin_count(factory); ++i) {
+		const clap_plugin_descriptor *d = factory->get_plugin_descriptor(factory, i);
+		out += (i ? ",\n" : "\n") + ("{\"id\": " + json(d->id)) + ", \"name\": " + json(d->name) + ", \"vendor\": " + json(d->vendor)
+			+ ", \"version\": " + json(d->version) + ", \"description\": " + json(d->description) + ", \"features\": [";
+		for (const char *const *feature = d->features; feature && *feature; ++feature)
+			out += (feature == d->features ? "" : ", ") + json(*feature);
+		out += "]}";
+	}
+	std::puts((out + "\n]").c_str());
+}
+
 int main(int argc, char **argv) {
-	const bool onlyRealtime = argc == 3 && !std::strcmp(argv[1], "--realtime");
-	if (argc != 2 && !onlyRealtime) return std::fprintf(stderr, "usage: host-check [--realtime] <bundle.wclap>\n"), 2;
+	const bool onlyRealtime = argc == 3 && !std::strcmp(argv[1], "--realtime"), onlyList = argc == 3 && !std::strcmp(argv[1], "--list");
+	if (argc != 2 && !onlyRealtime && !onlyList) return std::fprintf(stderr, "usage: host-check [--realtime | --list] <bundle.wclap>\n"), 2;
 	if (!wclap_global_init(0)) return std::puts("FAIL wclap_global_init"), 1;
 	void *handle = wclap_open(argv[argc - 1]);
 	char message[1024] = "couldn't open the bundle";
 	if (!handle || wclap_get_error(handle, message, sizeof(message))) return std::printf("FAIL load: %s\n", message), 1;
 	auto *factory = static_cast<const clap_plugin_factory *>(wclap_get_factory(handle, CLAP_PLUGIN_FACTORY_ID));
 	if (!factory) return std::puts("FAIL no plugin factory"), 1;
+	if (onlyList) {
+		list(factory);
+		wclap_close(handle);
+		wclap_global_deinit();
+		return 0;
+	}
 	const uint32_t count = factory->get_plugin_count(factory);
 	int failed = count == 0;
 	for (uint32_t i = 0; i < count; ++i) {
