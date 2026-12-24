@@ -1,0 +1,71 @@
+name: Browsers
+
+# Checks finished bundles in the browsers of macOS and Windows: those of the run that calls this (port.yml), or by hand those of
+# a release. Nothing is built here. WebKit on macOS is the one check that shows JUCE's OpenGL editors as Safari does: on
+# Linux it has no WebGL in workers.
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: Check a release of this repository
+        type: string
+        required: true
+      tag:
+        description: Its tag, the latest release if empty
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  browsers:
+    name: ${{ matrix.system }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {system: macOS, runner: macos-15, browsers: webkit}
+          - {system: Windows, runner: windows-2025, browsers: chromium firefox}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: plugin-circuit-external/circuit-forge
+          path: circuit-forge
+      - uses: actions/download-artifact@v4
+        if: inputs.repository == ''
+        with:
+          name: release
+          path: release
+      - name: Download the release
+        if: inputs.repository != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ inputs.repository }}
+          TAG: ${{ inputs.tag }}
+        run: gh release download ${TAG:+"$TAG"} -R "$REPOSITORY" -D release -p '*.tar.gz' -p '*.json'
+      - name: Install browsers
+        working-directory: circuit-forge/tools/web-check
+        run: npm ci --silent && npx playwright install ${{ matrix.browsers }}
+      - name: Check
+        env:
+          BROWSERS: ${{ matrix.browsers }}
+        run: |
+          mkdir bundles && failed=0
+          for archive in release/*.tar.gz; do tar xzf "$archive" -C bundles; done
+          for bundle in bundles/*.wclap; do
+              echo "== $(basename "$bundle")"
+              PLUGINS=$(jq '.plugins | length' "$bundle/metadata.json") node circuit-forge/tools/web-check/check.mjs "$bundle" checks || failed=1
+          done
+          exit $failed
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checks-${{ matrix.system }}
+          path: checks

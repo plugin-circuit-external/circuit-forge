@@ -5,10 +5,12 @@
 //
 // In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
 //
+// BROWSERS="webkit" runs only some of them, PLUGINS is the number of plugins in the bundle.
+//
 // Not covered: meters that stand still, menus.
 import {existsSync, mkdirSync, readFileSync} from "fs"
 import {createServer} from "http"
-import {basename, dirname, extname, join, normalize, resolve} from "path"
+import {basename, dirname, extname, join, posix, resolve} from "path"
 import {fileURLToPath} from "url"
 import * as playwright from "playwright"
 
@@ -19,7 +21,7 @@ if (shots) mkdirSync(shots, {recursive: true})
 const TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm",
     ".json": "application/json", ".svg": "image/svg+xml"}
 const server = createServer((request, response) => {
-    const path = normalize(decodeURIComponent(request.url.split("?")[0]))
+    const path = posix.normalize(decodeURIComponent(request.url.split("?")[0]))
     const file = path.startsWith("/bundle/") ? join(bundle, path.slice(8)) : join(forge, path)
     if (path === "/blank") return response.writeHead(200, {"content-type": "text/html"}).end("<p>")
     const found = existsSync(path.endsWith("/") ? file + "index.html" : file)
@@ -232,7 +234,9 @@ const count = Number(process.env.PLUGINS || 1)
 const launch = {chromium: {args: ["--autoplay-policy=no-user-gesture-required"]},
     firefox: {firefoxUserPrefs: {"media.autoplay.default": 0, "media.autoplay.blocking_policy": 0}}, webkit: {}}
 let failed = false, threads = 0
-await Promise.all(Object.keys(launch).map(async name => {
+const names = process.env.BROWSERS?.split(" ") ?? Object.keys(launch)
+if (names.some(name => !launch[name])) throw new Error(`unknown browser in BROWSERS: ${names}`)
+await Promise.all(names.map(async name => {
     const path = process.env[`${name.toUpperCase()}_PATH`]
     const browser = await playwright[name].launch({...launch[name], ...path && {executablePath: path}})
     for (let index = 0; index < count; index++) {
