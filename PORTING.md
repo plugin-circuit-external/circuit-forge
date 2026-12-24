@@ -92,6 +92,7 @@ take the next one.
 | `signal.h` errors in JUCE | The plugin needs `LINUX=1` for its own code, and JUCE looks at the same name. Set it only on the plugin's files (`set_source_files_properties`) |
 | Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |
 | Firefox or WebKit has no WebGL on Linux | They need a display, also headless. `check-port.sh` starts Xvfb if there is none |
+| "EDITOR NOT CHECKED, this WebKit has no WebGL in workers" | JUCE's OpenGL editors draw in a worker. WebKit on Linux can't do that there, so the check skips the editor in that one browser. Run the check once on a Mac, where WebKit can |
 | A notice you changed isn't in the bundle | Files copied after linking are only copied when it links again: touch a source file |
 
 ## Limits

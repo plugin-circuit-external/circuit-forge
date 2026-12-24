@@ -61,7 +61,7 @@ const render = async ({worklet, index}) => {
         cpu: (performance.now() - began) / 20}
 }
 
-// Something else than an empty page or a line of text: those have one colour nearly everywhere
+// Something else than an empty page or a line of text: a tenth of the rows has something in it, however sparse the editor
 const isDrawn = async (page, png) => page.evaluate(async data => {
     const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob())
     const context = new OffscreenCanvas(image.width, image.height).getContext("2d")
@@ -69,7 +69,10 @@ const isDrawn = async (page, png) => page.evaluate(async data => {
     const pixels = new Uint32Array(context.getImageData(0, 0, image.width, image.height).data.buffer)
     const counts = new Map()
     for (const pixel of pixels) counts.set(pixel, (counts.get(pixel) || 0) + 1)
-    return counts.size >= 16 && Math.max(...counts.values()) < 0.99 * pixels.length
+    const background = [...counts].reduce((a, b) => b[1] > a[1] ? b : a)[0]
+    let rows = 0
+    for (let y = 0; y < image.height; y++) rows += pixels.subarray(y * image.width, (y + 1) * image.width).some(pixel => pixel !== background)
+    return counts.size >= 16 && rows >= 0.1 * image.height
 }, png.toString("base64"))
 
 // Wide enough for the largest editor beside the test page's own controls. Those must never lie over the editor, or the
@@ -175,6 +178,15 @@ async function sameAtDensity2(browser, index) {
     return {same, of: one.size}
 }
 
+// JUCE's OpenGL editors draw in a worker, where WebKit on Linux has no WebGL (Safari has)
+const drawsInWorker = existsSync(join(bundle, "ui/ui.js")) && readFileSync(join(bundle, "ui/ui.js"), "utf8").includes("addGlSurface")
+const glInWorker = page => page.evaluate(() => new Promise(done => {
+    const code = 'postMessage(!!new OffscreenCanvas(1, 1).getContext("webgl2"))'
+    const worker = new Worker(URL.createObjectURL(new Blob([code])))
+    worker.onmessage = event => done(event.data)
+    worker.onerror = () => done(false)
+}))
+
 async function checkPlugin(name, browser, index) {
     const failures = [], blank = await browser.newPage()
     await blank.goto(`${origin}/blank`)
@@ -183,7 +195,9 @@ async function checkPlugin(name, browser, index) {
     if (sound.bad) failures.push("output isn't finite")
     if (sound.effect && sound.db < -100) failures.push("silent")
     if (!sound.gui && existsSync(join(bundle, "ui"))) failures.push("has a ui/ folder, but the module offers no editor")
-    if (sound.gui) {
+    if (sound.gui && drawsInWorker && process.platform === "linux" && name === "webkit" && !await glInWorker(blank))
+        sound.note = "EDITOR NOT CHECKED, this WebKit has no WebGL in workers"
+    else if (sound.gui) {
         const page = await browser.newPage({viewport: VIEWPORT})
         page.on("pageerror", e => failures.push(`page error: ${e}`))
         page.on("console", m => /\[webclap-ui\]|host ERROR/.test(m.text()) && failures.push(m.text().slice(0, 200)))
@@ -226,6 +240,7 @@ await Promise.all(Object.keys(launch).map(async name => {
         console.log(`${result.failures.length ? "FAIL" : "ok  "} ${name.padEnd(8)} ${result.id || `plugin ${index}`}`
             + (result.id ? ` rms=${result.db.toFixed(2)} dB cpu=${result.cpu.toFixed(1)}%` : "")
             + (result.density ? ` density 2: ${result.density.same}/${result.density.of} drags alike` : "")
+            + (result.note ? ` (${result.note})` : "")
             + (result.failures.length ? `: ${[...new Set(result.failures)].slice(0, 4).join("; ")}` : ""))
     }
     await browser.close()
