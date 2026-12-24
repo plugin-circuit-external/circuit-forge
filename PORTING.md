@@ -32,6 +32,39 @@ parameters, ids or state format.
   the notices of the libraries, fonts and artwork inside. Artwork without a clear licence is left out or replaced. If the
   original forbids its name, the port gets another one.
 
+## CI and releases
+
+The port lives on the branch `wclap` of a public GitHub fork, as few commits on top of the original as possible. Its
+`.github/workflows/wclap.yml` calls the kit's workflow, which builds and checks it on Linux after every push:
+
+```yaml
+name: WebCLAP
+on:
+  push:
+    branches: [wclap]
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Release the bundle if it passes
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  wclap:
+    uses: plugin-circuit-external/circuit-forge/.github/workflows/port.yml@main
+    with:
+      name: my-plugin
+      submodules: libs/one libs/two//nested
+      release: ${{ inputs.release == true }}
+```
+
+- **Look at the original's workflows before the first push.** Delete those on our branch that would run there: they build
+  things we don't need, and some send messages to the author's chat.
+- **Release**: start the workflow by hand with `release`. The tag is the original's last tag, or the version in
+  `wclap/CMakeLists.txt` if it has none, plus `.webclap`: `1.3.0.webclap`, then `1.3.0.webclap.2`. Never a leading `v`,
+  the originals' release workflows react to it. A bundle without third-party notices isn't released.
+
 ## Give up when
 
 The same problem survives three different attempts, the licence is unclear, or the plugin needs something a WCLAP doesn't

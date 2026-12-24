@@ -14,43 +14,26 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  BRIDGE: fc2dcfc # plugin-circuit/wclap-bridge
-  DPF_COMMIT: 461ea6d45d842d273ae4d53ad5490e43459419cc
-
 jobs:
   example:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Install tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev pulseaudio
-      - uses: actions/cache@v4
         with:
-          path: .toolchains
-          key: toolchains-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/fetch-toolchains.sh', 'patches/juce-*.patch') }}
-      - name: Fetch toolchains
-        run: scripts/fetch-toolchains.sh
-      - name: Fetch the bridge and DPF
+          path: circuit-forge
+      - uses: ./circuit-forge/.github/actions/setup
+      - name: Fetch DPF
         run: |
-          git clone -q --branch plugin-circuit https://github.com/plugin-circuit/wclap-bridge ../wclap-bridge
-          git -C ../wclap-bridge checkout -q "$BRIDGE"
-          git -C ../wclap-bridge submodule update -q --init --recursive --depth 1
-          git clone -q https://github.com/DISTRHO/DPF ../DPF
-          git -C ../DPF checkout -q "$DPF_COMMIT"
-          git -C ../DPF submodule update -q --init --recursive
+          git clone -q https://github.com/DISTRHO/DPF DPF
+          git -C DPF checkout -q 461ea6d45d842d273ae4d53ad5490e43459419cc
+          git -C DPF submodule update -q --init --recursive
       - name: Build
-        run: DPF="$PWD/../DPF" JOBS=$(nproc) scripts/build-port.sh examples/dpf-example
-      - name: Install browsers
-        working-directory: tools/web-check
-        run: npm ci --silent && npx playwright install --with-deps
-      - name: Start a sound server # the runner has no sound card, and Firefox starts no audio without one
-        run: pulseaudio --start --exit-idle-time=-1 && pactl info | grep 'Default Sink'
+        run: DPF="$PWD/DPF" JOBS=$(nproc) circuit-forge/scripts/build-port.sh circuit-forge/examples/dpf-example
       - name: Check
-        run: scripts/check-port.sh build/bundles/dpf-example.wclap
+        run: circuit-forge/scripts/check-port.sh circuit-forge/build/bundles/dpf-example.wclap
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: checks
-          path: build/checks
+          path: circuit-forge/build/checks

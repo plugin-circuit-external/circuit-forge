@@ -1,0 +1,31 @@
+name: Set up the kit
+description: Everything build-port.sh and check-port.sh need, for a kit checked out in ./circuit-forge
+
+runs:
+  using: composite
+  steps:
+    - name: Install tools
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq ninja-build pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev pulseaudio
+    - uses: actions/cache@v4
+      with:
+        path: circuit-forge/.toolchains
+        key: toolchains-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('circuit-forge/scripts/fetch-toolchains.sh', 'circuit-forge/patches/juce-*.patch') }}
+    - name: Fetch toolchains
+      shell: bash
+      run: circuit-forge/scripts/fetch-toolchains.sh
+    - name: Fetch the bridge
+      shell: bash
+      run: |
+        git clone -q --branch plugin-circuit https://github.com/plugin-circuit/wclap-bridge wclap-bridge
+        git -C wclap-bridge checkout -q fc2dcfc
+        git -C wclap-bridge submodule update -q --init --recursive --depth 1
+    - name: Install browsers
+      shell: bash
+      working-directory: circuit-forge/tools/web-check
+      run: npm ci --silent && npx playwright install --with-deps
+    - name: Start a sound server # the runner has no sound card, and Firefox starts no audio without one
+      shell: bash
+      run: pulseaudio --start --exit-idle-time=-1 && pactl info | grep 'Default Sink'

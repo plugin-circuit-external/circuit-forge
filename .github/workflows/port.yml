@@ -1,0 +1,110 @@
+name: Port
+
+# Builds and checks a port, and releases it if asked to. A port's own workflow calls this, see PORTING.md.
+on:
+  workflow_call:
+    inputs:
+      name:
+        description: Name of the bundle, without .wclap
+        type: string
+        required: true
+      submodules:
+        description: Submodules the build needs, separated by spaces. One inside another is written outer//inner
+        type: string
+        default: ""
+      prepare:
+        description: Command to run in the port before the build
+        type: string
+        default: ""
+      release:
+        description: Publish the bundle as a release if it passes
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: plugin-circuit-external/circuit-forge
+          path: circuit-forge
+      - uses: actions/checkout@v4
+        with:
+          path: port
+          fetch-depth: 0
+          filter: blob:none
+      - name: Find the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: circuit-forge/scripts/port-version.sh port "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.clone_url // empty')" | tee -a "$GITHUB_OUTPUT"
+      - name: Fetch submodules
+        working-directory: port
+        env:
+          SUBMODULES: ${{ inputs.submodules }}
+        run: |
+          for path in $SUBMODULES; do
+              outer=. inner=$path
+              while [[ $inner == *//* ]]; do outer=$outer/${inner%%//*} inner=${inner#*//}; done
+              git -C "$outer" submodule update -q --init --depth 1 "$inner" || git -C "$outer" submodule update -q --init "$inner"
+          done
+      - uses: ./circuit-forge/.github/actions/setup
+      - name: Prepare
+        if: inputs.prepare != ''
+        working-directory: port
+        env:
+          PREPARE: ${{ inputs.prepare }}
+        run: bash -c "$PREPARE"
+      - name: Build
+        env:
+          NAME: ${{ inputs.name }}
+        run: JOBS=$(nproc) circuit-forge/scripts/build-port.sh port "$NAME"
+      - name: Check
+        env:
+          NAME: ${{ inputs.name }}
+        run: circuit-forge/scripts/check-port.sh "circuit-forge/build/bundles/$NAME.wclap"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: checks
+          path: circuit-forge/build/checks
+      - name: Pack
+        if: inputs.release
+        env:
+          NAME: ${{ inputs.name }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          cd circuit-forge/build/bundles
+          [ -f "$NAME.wclap/THIRD-PARTY.txt" ] || [ -d "$NAME.wclap/licenses" ] \
+              || { echo "::error::the bundle has no third-party notices, so it can't be released"; exit 1; }
+          tar czf "$GITHUB_WORKSPACE/$NAME-$VERSION.wclap.tar.gz" "$NAME.wclap"
+      - uses: actions/upload-artifact@v4
+        if: inputs.release
+        with:
+          name: release
+          path: "*.wclap.tar.gz"
+
+  release:
+    if: inputs.release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$VERSION" ./*.wclap.tar.gz -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" \
+              --notes "Built from $GITHUB_SHA with circuit-forge."
