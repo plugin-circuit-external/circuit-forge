@@ -82,3 +82,34 @@ function(circuit_forge_binary_data out namespace)
         DEPENDS ${ARGN} "${CIRCUIT_FORGE_ROOT}/scripts/binary_data.py" VERBATIM)
     set(${out} "${dir}/${namespace}.cpp" "${dir}/${namespace}.h" PARENT_SCOPE)
 endfunction()
+
+# circuit_forge_memfs(<target> [ROOT <path in the module> BASE <folder> FILES <file>...]): a file system in memory for a
+# module (modules/wclap_core/memfs.h). FILES go into the module and appear at ROOT, with their paths relative to BASE.
+# Call it again for files of another folder. Files are read through their paths, nothing copies them.
+function(circuit_forge_memfs target)
+    cmake_parse_arguments(ARG "" "ROOT;BASE" "FILES" ${ARGN})
+    get_target_property(done ${target} CIRCUIT_FORGE_MEMFS)
+    if(NOT done)
+        set(done 1)
+        target_sources(${target} PRIVATE "${CIRCUIT_FORGE_ROOT}/modules/wclap_core/memfs.cpp")
+        target_include_directories(${target} PRIVATE "${CIRCUIT_FORGE_ROOT}/modules/wclap_core")
+        foreach(call fd_prestat_get fd_prestat_dir_name fd_fdstat_get fd_fdstat_set_flags fd_filestat_get
+                fd_filestat_set_size fd_filestat_set_times fd_sync fd_datasync fd_close fd_seek fd_tell fd_read fd_pread
+                fd_write fd_pwrite fd_readdir path_open path_filestat_get path_filestat_set_times path_create_directory
+                path_remove_directory path_unlink_file path_rename path_readlink path_symlink path_link)
+            target_link_options(${target} PRIVATE -Wl,--wrap=__wasi_${call})
+        endforeach()
+    endif()
+    if(ARG_FILES)
+        math(EXPR done "${done} + 1")
+        set(source "${CMAKE_CURRENT_BINARY_DIR}/generated/${target}-memfs-${done}.s")
+        string(REPLACE ";" "\n" list "${ARG_FILES}")
+        file(GENERATE OUTPUT "${source}.txt" CONTENT "${list}\n")
+        add_custom_command(OUTPUT "${source}" "${source}.cpp"
+            COMMAND python3 "${CIRCUIT_FORGE_ROOT}/scripts/embed_files.py" "${source}" "${ARG_ROOT}" "${ARG_BASE}" "${source}.txt"
+            DEPENDS ${ARG_FILES} "${source}.txt" "${CIRCUIT_FORGE_ROOT}/scripts/embed_files.py" VERBATIM)
+        set_source_files_properties("${source}" PROPERTIES LANGUAGE ASM)
+        target_sources(${target} PRIVATE "${source}" "${source}.cpp")
+    endif()
+    set_target_properties(${target} PROPERTIES CIRCUIT_FORGE_MEMFS ${done})
+endfunction()
