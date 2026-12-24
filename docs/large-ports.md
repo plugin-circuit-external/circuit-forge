@@ -107,21 +107,22 @@ ships for platforms without LuaJIT. Look for such a fallback before writing one.
 | JUCE functions that don't exist | The plugin uses its own fork of JUCE, the kit the original | `SURGE_STOCK_JUCE` around those calls |
 | `juce_osc` doesn't link | The kit has no sockets | `DatagramSocket` that always fails, in `native/files.cpp`; OSC input reports that it couldn't start |
 | SQLite doesn't link in the module | No operating system layer for WASI | `SQLITE_OS_OTHER=1` with empty `sqlite3_os_init`/`_end`; the database is the editor's |
-| Meters arrive once and then never again. "Audio Output Unavailable" | JUCE converts its clock from `double` to `uint32`. The page's host counts from 1970, so the value saturated at 4294967295 and time stood still: every JUCE timer in the module was dead | The clock counts from its first call (`juce_core_wclap.cpp`) |
+| Meters arrive once and then never again. "Audio Output Unavailable" | JUCE converts its clock from `double` to `uint32`. The page's host counts from 1970, so the value saturated at 4294967295 and time stood still: every JUCE timer in the module was dead | The conversion wraps instead (`patches/juce-8.0.18-wclap.patch`) |
 | Native check: `silent`, though the same module plays in a browser | The engine starts with its effects queued, and the queue was only emptied by `on_main_thread`, which that host never calls | Empty it in `prepareToPlay`. Never depend on `on_main_thread` to become ready |
 | Only WebKit: the editor dies with one function repeated in the stack | Recursion: a list of `shared_ptr`s, one per parameter, freed itself node by node. Chromium and Firefox coped with that depth, WebKit's worker didn't | Free it in a loop (`~ParameterIDCounter`) |
 | Menus don't open (a window of 0 x 0 is created) | A bug of the kit, in every JUCE port: JUCE 8.0.18 reads a display's `logicalBounds` and `userBounds`, the kit filled only the deprecated `totalArea` and `userArea` | Fill all of them (`Displays::findDisplays` in `native/windowing.cpp`) |
 | A learned controller moves the sound but not the editor | The queue between engine and editor was filled in the module and read in the editor's half | Its own frame (`controlled`) |
 | A menu setting changes nothing in the sound | It is a user default that no state contains, so only the editor's engine got it (4 of them in Surge) | `grep` the menu code for every member of the engine it writes, compare with what the state saves, send the rest in a frame (`settings`), also once at the start |
-| WebKit's screenshot is black, yet the check says `ok` | Playwright's WebKit doesn't capture a canvas painted by a worker (seen with RipplerX too), so the check skips its blank test there | Read the canvas inside the worker: `page.workers()[0].evaluate(...)` with `canvas.convertToBlob()` |
+| WebKit's first screenshot is black | Playwright's WebKit lacks what a worker has drawn in the first one, later ones have it | The check looks again. To be sure, read the canvas inside the worker: `page.workers()[0].evaluate(...)` with `canvas.convertToBlob()` |
 | A stack trace shows only numbers | Function names are stripped | `--profiling-funcs` on the editor while you look for it, not in the release |
 | Notes got lost during a state load | The wrapper skips a block when it doesn't get the lock, and dropped that block's events | It keeps them for the next block (`missedMidi` in `plugin.cpp`) |
 | Every edit in the editor came back as a state | The module reported the editor's own edits like changes of its own | `stateChangedByPage` in `plugin.cpp` |
 
 ## What the check doesn't see
 
-`check-port.sh` doesn't notice dead meters, patches that don't load, menus that don't open, or settings that aren't
-parameters and never arrive. Drive the editor yourself: a Playwright script that opens the test host, clicks, plays a
+`check-port.sh` sees a blank editor, an editor that doesn't follow the host's parameters, and one that changes none. It
+doesn't notice dead meters, patches that don't load, menus that don't open, or settings that aren't parameters and never
+arrive. Drive the editor yourself: a Playwright script that opens the test host, clicks, plays a
 note and reads the frame log finds these. Run it in WebKit too.
 Compare each result with the plugin's own behaviour before calling it a bug: notes that stop at a patch change, the
 125 % zoom on a large screen and a controller that can't be learned (CC 74) were all Surge's own choices.

@@ -19,9 +19,10 @@ checkout in `../wclap-bridge` (or `WCLAP_BRIDGE`) and uses Playwright's browsers
 | --- | --- |
 | `cmake/` | toolchain files and the functions a port calls: `circuit_forge_module()`, `circuit_forge_editor()` |
 | `modules/wclap_core/` | the thread-attach shim, linked into every module |
-| `modules/wclap_juce/` | JUCE `AudioProcessor` to CLAP, and JUCE editors in a web page |
+| `modules/wclap_juce/` | JUCE `AudioProcessor` to CLAP, and JUCE editors in a web page, with OpenGL on WebGL 2: [docs/juce-opengl.md](docs/juce-opengl.md) |
 | `modules/wclap_dpf/` | DPF `Plugin` to CLAP, and DPF editors (DGL, NanoVG) on WebGL in a web page: [docs/dpf.md](docs/dpf.md) |
 | `patches/` | JUCE 8.0.18 and DPF for WebAssembly |
+| `docs/` | OpenGL editors in JUCE, DPF, very large plugins |
 | `test-host/` | a web page that hosts a bundle in one audio worklet |
 | `tools/` | what `check-port.sh` runs |
 

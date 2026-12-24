@@ -13,7 +13,8 @@ For whoever ports the next one, person or agent. One port at a time, from start 
    you need. The plugin's JUCE is not used, ours is.
 3. **`wclap/` folder.** Copy it from the closest port: RipplerX (JUCE), OB-Xf (JUCE, files and themes, state beside
    parameters), Signalsmith Basics (no JUCE, HTML editor), Six Sines (has its own CLAP build: `module.sh`),
-   `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)).
+   `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)). Also read [docs/juce-opengl.md](docs/juce-opengl.md)
+   if a JUCE editor uses `OpenGLContext`, and [docs/large-ports.md](docs/large-ports.md) for anything the size of Surge.
 4. **Build and check**: `scripts/build-port.sh ../<name>`, `scripts/check-port.sh build/bundles/<name>.wclap`.
 5. **Look at the screenshots** in `build/checks/<name>/`, and try what the check can't know: presets, menus, settings that
    aren't parameters.
@@ -27,11 +28,15 @@ parameters, ids or state format.
 - `check-port.sh` prints `PASS`. Never loosen the check to get there; if the check is wrong, stop and say so.
 - After any change to parameter code: ids, names, ranges and defaults are the same as in the unchanged plugin.
 - The port's notes list what doesn't work.
+- The bundle has the licence, the original author's copyright, a line that this is a modified version of which commit, and
+  the notices of the libraries, fonts and artwork inside. Artwork without a clear licence is left out or replaced. If the
+  original forbids its name, the port gets another one.
 
 ## Give up when
 
 The same problem survives three different attempts, the licence is unclear, or the plugin needs something a WCLAP doesn't
-have (its own OpenGL context, except in DPF's editors, a network service, a closed library). Write down why, leave the branch, take the next one.
+have (a network service, a closed library, OpenGL that neither JUCE nor DPF provides). Write down why, leave the branch,
+take the next one.
 
 ## Known traps
 
@@ -45,7 +50,12 @@ have (its own OpenGL context, except in DPF's editors, a network service, a clos
 | `_Float16 is not supported` (simde) | `SIMDE_FLOAT16_API=1` |
 | The original wclap-bridge refuses the module | C++ exceptions. Fine for now; `CIRCUIT_FORGE_EXCEPTIONS OFF` if the plugin needs none |
 | Files are missing in the module | `module.wasm` has no file system to rely on. Patches and themes belong to the editor (`--preload-file`) and reach the module as state. If the code reads them by path in many places, `circuit_forge_memfs()` puts them into the module |
-| No screenshots, but `PASS` | The module offers no `clap.gui`, so the check takes it for a plugin without editor |
+| "has a ui/ folder, but the module offers no editor" | The framework switched its GUI off for the module, so it offers no `clap.gui`. The check used to pass this |
+| The sound starts only after a while, or never on web hosts | Something waits for `on_main_thread`. A host may call it late: be ready after `activate` |
+| Settings saved in the editor are lost | The editor's files live in memory until it closes. Say so in the notes; what a session needs belongs in the state |
+| `signal.h` errors in JUCE | The plugin needs `LINUX=1` for its own code, and JUCE looks at the same name. Set it only on the plugin's files (`set_source_files_properties`) |
+| Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |
+| A notice you changed isn't in the bundle | Files copied after linking are only copied when it links again: touch a source file |
 
 ## Limits
 

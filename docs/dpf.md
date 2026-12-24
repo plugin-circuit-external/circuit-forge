@@ -56,7 +56,7 @@ endif()
 ```
 
 3. `scripts/build-port.sh ../my-plugin`, then `scripts/check-port.sh`. The three screenshots in `build/checks/my-plugin/` must
-   exist and show the editor: see "No GUI, and the check still passes" below.
+   exist and show the editor.
 4. Move every knob type, scroll, click what sets a state, reopen the editor, and look at it at 100 % and 200 % scaling.
 
 The page's canvas has the size of `DISTRHO_UI_DEFAULT_WIDTH` and `_HEIGHT`. Set both: without them the host gets 640 x 480
@@ -193,7 +193,7 @@ Then apply it by hand to a copy, save the result as `patches/dpf-<commit>-gles.p
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| No GUI, and the check still passes: no screenshots, no line about them | `DistrhoPluginChecks.h:225` sets `DISTRHO_PLUGIN_HAS_UI` to 0 when `HAVE_DGL` is missing, as in the module's build. `check-port.sh` takes a module without `clap.gui` for a plugin without editor, even with a `ui/` folder in the bundle | `plugin.cpp` keeps the plugin's own value as `WCLAP_DPF_HAS_PAGE`. Always look for the screenshots |
+| "has a ui/ folder, but the module offers no editor" | `DistrhoPluginChecks.h:225` sets `DISTRHO_PLUGIN_HAS_UI` to 0 when `HAVE_DGL` is missing, as in the module's build | `plugin.cpp` keeps the plugin's own value as `WCLAP_DPF_HAS_PAGE` |
 | Image knobs invisible, everything else is there | three causes: no shader program after NanoVG, repeating textures of odd sizes, blending off | the patch |
 | Knobs don't turn | the `TODO` in `OpenGL3.cpp` | the patch |
 | Wheel does nothing, or acts in the top left corner | `canvasX/Y` are 0 | the patch |

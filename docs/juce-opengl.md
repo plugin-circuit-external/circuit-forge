@@ -92,7 +92,7 @@ are ignored; BGRA pixels are converted on upload and read-back; texture 0 is a r
 
 ## What was checked
 
-`../../run build scripts/check-gl.sh` builds a small editor and compares 13 points of page screenshots with known colours:
+`scripts/check-gl.sh` builds a small editor and compares 13 points of page screenshots with known colours:
 a component painted over GL, a texture that is no power of two, JUCE `Graphics` into an `OpenGLFrameBuffer`, `copyTexture`,
 a GLSL 1.20 shader, a half transparent overlay across the edge, and a context without a renderer. It does so small, resized,
 small again, with a menu open, after hiding and showing, and with a single requested repaint. Run it after every change to
@@ -125,6 +125,7 @@ A visible browser window, several GL components with a renderer at once, and dep
 | Scopes, meters and other regular updates never reach the page, in some hosts | JUCE's millisecond counter stood still: a clock that counts from 1970 doesn't fit in 32 bits, and WebAssembly's conversion stays at the maximum instead of wrapping. Not an OpenGL problem, and it affects every JUCE port | `patches/juce-8.0.18-wclap.patch` |
 | An edited curve jumps back | the module sent the whole state to the page after every edit made there | `PageExtension::pageEditedState` instead of `updateHostDisplay` |
 | The first screenshot in headless WebKit lacks the canvas | also with a plain 2D canvas drawn by a worker, so not this code | the test looks again |
+| At pixel density 2 every click lands at half its distance from the corner | the plugin lays out its components in pixels, and its own changed JUCE converted the mouse positions (`getPixelScaling`) | the editor gives that component its size in pixels and `setTransform (scale (1 / scale))` |
 | Knobs and curves ignore modulation, or sit at zero | the editor reads outputs of the audio engine directly, which in the page is a copy that doesn't run | the port sends these values, see `vital/wclap/sync.h` |
 
 ## Other plugins
