@@ -52,6 +52,11 @@ struct PageExtension
     virtual void update (juce::AudioProcessor&, const Sender&) {}
     /** A page said hello: the next update sends everything. */
     virtual void opened() {}
+
+    /** Set in receive() when the page's message has changed the state beside parameters. The host hears that there is
+        something to save. ChangeDetails::nonParameterStateChanged also sends the state to the page, which would undo what
+        the user has edited there in the meantime. */
+    bool pageEditedState = false;
 };
 
 /** A port that needs one defines this. The default returns nullptr. */

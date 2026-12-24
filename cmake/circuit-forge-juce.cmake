@@ -40,3 +40,15 @@ target_compile_definitions(circuit_forge_juce PUBLIC ${_modules} ${_formats} ${_
     JUCE_USE_FREETYPE=0 JUCE_USE_FONTCONFIG=0 JUCE_USE_OGGVORBIS=0 JUCE_MODAL_LOOPS_PERMITTED=0 JUCE_ASIO=0
     $<$<CONFIG:Release>:NDEBUG=1>)
 target_compile_options(circuit_forge_juce PUBLIC ${CIRCUIT_FORGE_COMPILE_OPTIONS} PRIVATE -w)
+
+# circuit_forge_opengl(<target>): juce_opengl on WebGL 2, for an editor that uses an OpenGLContext. <target> is what the
+# editor's sources belong to; the executable that links it gets the link options.
+function(circuit_forge_opengl target)
+    add_library(circuit_forge_juce_opengl STATIC "${CIRCUIT_FORGE_ROOT}/modules/wclap_juce/juce_opengl_wclap.cpp")
+    target_include_directories(circuit_forge_juce_opengl BEFORE PUBLIC "${CIRCUIT_FORGE_ROOT}/modules/wclap_juce/opengl")
+    target_compile_definitions(circuit_forge_juce_opengl PUBLIC JUCE_MODULE_AVAILABLE_juce_opengl=1)
+    target_compile_options(circuit_forge_juce_opengl PRIVATE -w)
+    target_link_libraries(circuit_forge_juce_opengl PUBLIC circuit_forge_juce)
+    target_link_options(circuit_forge_juce_opengl INTERFACE -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2)
+    target_link_libraries(${target} PUBLIC circuit_forge_juce_opengl)
+endfunction()

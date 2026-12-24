@@ -106,6 +106,31 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
         if (performance.now() - lastFrameSent > 200) sendFrame(performance.now())
     }, 100)
 
+    // File dialogs of the plugin (native/file_dialogs.cpp)
+    function pickFiles({accept, multiple, folder}) {
+        const input = document.createElement("input")
+        input.type = "file"
+        input.accept = accept
+        input.multiple = multiple
+        input.webkitdirectory = folder
+        const answer = async list => {
+            const files = await Promise.all([...list].map(async file =>
+                ({path: file.webkitRelativePath || file.name, bytes: await file.arrayBuffer()})))
+            post({type: "pickedFiles", files, folder}, files.map(file => file.bytes))
+        }
+        input.addEventListener("change", () => answer(input.files))
+        input.addEventListener("cancel", () => answer([]))
+        input.click()
+    }
+
+    function download({name, bytes}) {
+        const link = document.createElement("a")
+        link.href = URL.createObjectURL(new Blob([bytes]))
+        link.download = name
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 60000)
+    }
+
     worker.onmessage = event => {
         const m = event.data
         switch (m.type) {
@@ -131,6 +156,8 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
             case "textInput": break // desktop keyboards deliver text through key events
             case "progress": onProgress && onProgress(m); break
             case "valueText": window.dispatchEvent(new CustomEvent("webclap-value-text", {detail: m})); break
+            case "pickFiles": pickFiles(m); break
+            case "download": download(m); break
             case "toPage": onPageMessage && onPageMessage(m.text); break
             case "error":
                 console.error("[webclap-ui]", m.message)
