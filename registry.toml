@@ -1,7 +1,7 @@
 # Which plugins to port, in this order. Only a person adds entries. Never take a repository from a search: GitHub is full
 # of fake ones named after commercial plugins (seen 2026-12-24: hundreds, mostly tagged Rust, with near-identical stars).
 #
-# wave:   trial = supervised first run; gl = needs the kit's OpenGL support (not in the kit yet), next once it is;
+# wave:   trial = supervised first run; gl = needs the kit's OpenGL support;
 #         1 = JUCE with CMake; 2 = older JUCE, or something unusual; 3 = needs a new kit
 #         (DPF, iPlug, VST3 SDK, Rust); 4 = very hard. Within a wave the most starred first.
 # status: candidate, porting, passed, blocked (reason in note).
@@ -1518,7 +1518,7 @@ license = "GPL-3.0"
 framework = "juce-cmake"
 type = "instrument"
 wave = "4"
-status = "candidate"
+status = "passed"
 stars = 4264
 release = "v1.4.0"
 commit = "99b9d86ffb"
@@ -1548,7 +1548,7 @@ license = "GPL-3.0"
 framework = "dpf"
 type = "instrument"
 wave = "4"
-status = "candidate"
+status = "passed"
 stars = 3319
 release = "26.02"
 commit = "c4bbb484d3"
@@ -1557,13 +1557,13 @@ risks = ["opengl", "x86-simd", "inline-asm"]
 note = "VCV Rack in a plugin, OpenGL editor"
 
 [[plugin]]
-name = "Vital (needs another name)"
+name = "WT Synth (from Vital)"
 upstream = "https://github.com/mtytel/vital"
 license = "GPL-3.0"
 framework = "juce-projucer"
 type = "instrument"
 wave = "4"
-status = "candidate"
+status = "passed"
 stars = 2275
 commit = "636ca0ef51"
 kloc = 109.4
