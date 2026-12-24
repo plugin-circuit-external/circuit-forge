@@ -26,8 +26,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Intel: GitHub has too few ARM machines at times and drops the job after 20 minutes
-          - {system: macOS, runner: macos-15-intel, browsers: webkit}
+          # Not macos-15-intel: WebKit loses every WebGL context there. Chromium is only there to compare WebKit's picture with.
+          - {system: macOS, runner: macos-26, browsers: webkit chromium}
           - {system: Windows, runner: windows-2025, browsers: chromium firefox}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40

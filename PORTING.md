@@ -69,7 +69,7 @@ jobs:
 
 - **Look at the original's workflows before the first push.** Delete those on our branch that would run there: they build
   things we don't need, and some send messages to the author's chat.
-- **macOS and Windows**: a release run also checks the bundle that Linux built in WebKit on macOS and in Chromium and Firefox
+- **macOS and Windows**: a release run also checks the bundle that Linux built in WebKit and Chromium on macOS and in Chromium and Firefox
   on Windows (`browsers.yml`), and publishes nothing if one fails. A normal push doesn't run them. If a job is
   cancelled with "not acquired by Runner", GitHub had no machine: `gh run rerun <run> --failed` repeats only that job.
   The Windows machines have no sound card, without which Firefox starts no audio: there a timer drives the engine. Any release can be checked again:

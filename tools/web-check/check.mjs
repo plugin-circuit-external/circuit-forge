@@ -3,7 +3,7 @@
 // editor opens and draws, shows parameter changes that come from the host, and dragging in it changes a parameter in the
 // module. The first screenshot in Playwright's WebKit lacks what a worker has drawn, later ones have it.
 //
-// In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
+// All browsers have to draw the same picture. In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
 //
 // BROWSERS="webkit" runs only some of them, PLUGINS is the number of plugins in the bundle. NO_SOUND_CARD=1 for a machine
 // without one, where Firefox starts no audio: a timer then takes the place of the sound card. NO_GPU=1 for Windows without a graphics card: Firefox then draws WebGL in
@@ -82,6 +82,11 @@ const isDrawn = async (page, png) => page.evaluate(async data => {
 // Wide enough for the largest editor beside the test page's own controls. Those must never lie over the editor, or the
 // screenshots and drags reach them instead.
 const VIEWPORT = {width: 2600, height: 1500}
+// The same screen for all, because some editors choose their zoom by it. Playwright's own option misses frames in WebKit.
+const sameScreen = page => page.addInitScript(({width, height}) => {
+    for (const [name, value] of Object.entries({width, height, availWidth: width, availHeight: height}))
+        Object.defineProperty(Screen.prototype, name, {get: () => value})
+}, VIEWPORT)
 
 // Waits for the editor: visible, not covered, and its page's loading text gone
 async function openEditor(page) {
@@ -184,6 +189,7 @@ async function dragSomething(page) {
 // Which parameters does each point of a grid change?
 async function dragMap(browser, index, density) {
     const page = await browser.newPage({viewport: VIEWPORT, deviceScaleFactor: density})
+    await sameScreen(page)
     await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
     await openEditor(page)
     await page.waitForTimeout(3000)
@@ -229,6 +235,43 @@ const glInWorker = page => page.evaluate(() => new Promise(done => {
     worker.onerror = () => done(false)
 }))
 
+// The editor's picture in each browser, by plugin. All browsers have to draw the same: one that lacks a part of it, such as
+// everything drawn with WebGL, passes all the rest. Meters and animations differ a little.
+const pictures = []
+const MAX_DIFFERENT = 10 // percent of the pixels. Usual are 0 to 4, Helm without WebGL has 45
+
+const differentPixels = (page, one, other) => page.evaluate(async data => {
+    const [a, b] = await Promise.all(data.map(async png => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob())
+        const context = new OffscreenCanvas(image.width, image.height).getContext("2d")
+        context.drawImage(image, 0, 0)
+        return context.getImageData(0, 0, image.width, image.height)
+    }))
+    if (Math.abs(a.width - b.width) > 2 || Math.abs(a.height - b.height) > 2) return `${a.width}x${a.height} and ${b.width}x${b.height}`
+    const width = Math.min(a.width, b.width), height = Math.min(a.height, b.height)
+    let different = 0
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        const i = 4 * (y * a.width + x), j = 4 * (y * b.width + x)
+        different += Math.abs(a.data[i] - b.data[j]) + Math.abs(a.data[i + 1] - b.data[j + 1]) + Math.abs(a.data[i + 2] - b.data[j + 2]) > 36
+    }
+    return 100 * different / (width * height)
+}, [one, other].map(png => png.toString("base64")))
+
+async function comparePictures() {
+    const browser = await playwright[names[0]].launch(), page = await browser.newPage()
+    await page.goto(`${origin}/blank`)
+    for (const [index, shown] of pictures.entries()) {
+        const [first, ...others] = Object.keys(shown || {})
+        for (const other of others) {
+            const result = await differentPixels(page, shown[first], shown[other]), fine = result <= MAX_DIFFERENT
+            failed ||= !fine
+            console.log(`${fine ? "ok  " : "FAIL"} plugin ${index} in ${first} and ${other}: ${typeof result === "string" ? `sizes ${result}` : `${result.toFixed(1)}% of the pixels differ`}`
+                + (fine ? "" : ", look at the screenshots"))
+        }
+    }
+    await browser.close()
+}
+
 async function checkPlugin(name, browser, index) {
     const failures = [], blank = await browser.newPage()
     await blank.goto(`${origin}/blank`)
@@ -241,6 +284,7 @@ async function checkPlugin(name, browser, index) {
         sound.note = "EDITOR NOT CHECKED, this WebKit has no WebGL in workers"
     else if (sound.gui) {
         const page = await browser.newPage({viewport: VIEWPORT})
+        await sameScreen(page)
         if (process.env.NO_SOUND_CARD && name === "firefox") await page.addInitScript(timerAudio, worklet)
         page.on("pageerror", e => failures.push(`page error: ${e}`))
         page.on("console", m => /\[webclap-ui\]|host ERROR/.test(m.text()) && failures.push(m.text().slice(0, 200)))
@@ -251,13 +295,16 @@ async function checkPlugin(name, browser, index) {
         await openEditor(page)
         // up to 20 s to draw: a large editor on a busy machine takes a while
         const path = shots && join(shots, `${basename(bundle, ".wclap")}-${index}-${name}.png`)
-        let drawn = false
+        let drawn = false, png
+        await page.waitForTimeout(1500)
+        await page.locator("#plugin").screenshot() // the first one in WebKit lacks what a worker has drawn
         for (const began = Date.now(); !drawn && Date.now() - began < 20000;) {
             await page.waitForTimeout(2500)
-            const png = await page.locator("#plugin").screenshot(path ? {path} : {})
+            png = await page.locator("#plugin").screenshot(path ? {path} : {})
             drawn = await isDrawn(blank, png)
         }
         if (!drawn) failures.push("the editor is blank")
+        ;(pictures[index] ??= {})[name] = png
         if (!await dragSomething(page)) failures.push("dragging in the editor changed no parameter")
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
         if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
@@ -293,6 +340,7 @@ await Promise.all(names.map(async name => {
     }
     await browser.close()
 }))
+await comparePictures()
 console.log(threads ? "support without isolation: limited (it tried to start its own threads)" : "support without isolation: full")
 server.close()
 process.exit(failed ? 1 : 0)
