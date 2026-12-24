@@ -9,7 +9,9 @@ scripts/build-port.sh ../ripplerx                   # -> build/bundles/ripplerx.
 scripts/check-port.sh build/bundles/ripplerx.wclap  # PASS or FAIL, one line per check
 ```
 
-Needs CMake 3.28, Ninja, Python 3 and Node 20. `check-port.sh` builds against a [wclap-bridge](https://github.com/plugin-circuit/wclap-bridge)
+Needs CMake 3.28, Ninja and Python 3. The check on Linux also needs what the bridge opens windows with
+(`pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev`), and `perl`. Build releases on Linux: wasi-sdk's own libraries differ
+in a few bytes between systems. `check-port.sh` builds against a [wclap-bridge](https://github.com/plugin-circuit/wclap-bridge)
 checkout in `../wclap-bridge` (or `WCLAP_BRIDGE`) and uses Playwright's browsers (`npx playwright install` in
 `tools/web-check`).
 
@@ -26,7 +28,9 @@ checkout in `../wclap-bridge` (or `WCLAP_BRIDGE`) and uses Playwright's browsers
 
 A fork of the plugin with a `wclap/` folder, whose `CMakeLists.txt` includes `cmake/circuit-forge.cmake` (or
 `circuit-forge-juce.cmake`) and is configured twice, for the module and for the editor. Examples: RipplerX (JUCE),
-Signalsmith Basics (no JUCE, HTML editor), Six Sines (its own CLAP, so `wclap/module.sh` builds the module).
+Signalsmith Basics (no JUCE, HTML editor), OB-Xf (JUCE with themes and presets), Six Sines (its own CLAP, so `wclap/module.sh` builds the module).
+
+How to do one: [PORTING.md](PORTING.md).
 
 ## Rules
 

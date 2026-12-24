@@ -27,8 +27,10 @@ else()
 endif()
 
 # Standard (exnref) exceptions: Wasmtime has no legacy ones. No fused multiply-add: results must not depend on the engine.
+# __FILE__ must not carry the builder's folders: the port is the folder above its wclap/.
+get_filename_component(CIRCUIT_FORGE_PORT "${CMAKE_SOURCE_DIR}/.." ABSOLUTE)
 set(CIRCUIT_FORGE_COMPILE_OPTIONS -msimd128 -ffp-contract=off
-    "-ffile-prefix-map=${CMAKE_SOURCE_DIR}=." "-ffile-prefix-map=${CIRCUIT_FORGE_ROOT}=circuit-forge")
+    "-ffile-prefix-map=${CIRCUIT_FORGE_PORT}=." "-ffile-prefix-map=${CIRCUIT_FORGE_ROOT}=circuit-forge")
 if(EMSCRIPTEN)
     list(APPEND CIRCUIT_FORGE_COMPILE_OPTIONS -fwasm-exceptions -sWASM_LEGACY_EXCEPTIONS=0)
 elseif(CIRCUIT_FORGE_EXCEPTIONS)

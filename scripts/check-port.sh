@@ -9,6 +9,7 @@ bundle=$(cd "$1" && pwd) || exit 2
 out=$forge/build/checks/$(basename "$bundle" .wclap)
 rm -rf "$out" && mkdir -p "$out"
 failed=0
+for bin in "$forge"/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$bin:$PATH; done # the pinned Node, not the system's
 
 # native <label> <bridge>: builds host-check against a bridge once, runs it with a home folder of its own
 native() {

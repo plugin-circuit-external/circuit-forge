@@ -99,10 +99,15 @@ async function checkPlugin(name, browser, index) {
         await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
         if (await page.evaluate(() => crossOriginIsolated)) failures.push("the page is isolated, this checks nothing")
         await page.locator("#plugin").waitFor({state: "visible", timeout: 20000}).catch(() => failures.push("no editor"))
-        await page.waitForTimeout(2500)
-        const png = await page.locator("#plugin").screenshot(shots
-            ? {path: join(shots, `${basename(bundle, ".wclap")}-${index}-${name}.png`)} : {})
-        if (name !== "webkit" && await coloursIn(blank, png) < 16) failures.push("the editor is blank")
+        // up to 20 s to draw: a large editor on a busy machine takes a while
+        const path = shots && join(shots, `${basename(bundle, ".wclap")}-${index}-${name}.png`)
+        let drawn = false
+        for (const began = Date.now(); !drawn && Date.now() - began < 20000;) {
+            await page.waitForTimeout(2500)
+            const png = await page.locator("#plugin").screenshot(path ? {path} : {})
+            drawn = name === "webkit" || await coloursIn(blank, png) >= 16
+        }
+        if (!drawn) failures.push("the editor is blank")
         if (!await dragSomething(page)) failures.push("dragging in the editor changed no parameter")
         await page.close()
     }

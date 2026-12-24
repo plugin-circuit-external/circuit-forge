@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""check-module.py <bundle.wclap>: module.wasm's imports and exports are what every WCLAP host expects."""
+"""check-module.py <bundle.wclap>: module.wasm's imports and exports are what every WCLAP host expects, and no file of the
+bundle carries a path of this machine."""
+import os
 import sys
 
 path = sys.argv[1] + "/module.wasm"
@@ -65,6 +67,17 @@ for wanted in ("clap_entry", "malloc", "free", "memory", "_initialize", "__indir
                "wclap_thread_abi_version", "wclap_thread_prepare", "wclap_thread_attach", "wclap_thread_join"):
     if wanted not in exports:
         errors.append(f"doesn't export {wanted}")
+forge = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+private = {folder.encode() for folder in (os.path.expanduser("~"), forge) if folder.count("/") > 1 or folder == "/root"}
+for folder, _, names in os.walk(sys.argv[1]):
+    for file in names:
+        content = open(os.path.join(folder, file), "rb").read()
+        for path in private:
+            found = content.find(path + b"/")
+            if found >= 0:
+                text = content[found:found + 160].split(b"\0")[0].decode("latin1")
+                errors.append(f"{os.path.relpath(os.path.join(folder, file), sys.argv[1])} contains {text}")
+                break
 for error in errors:
     print("FAIL", error)
 if not errors:
