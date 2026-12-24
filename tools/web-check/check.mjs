@@ -5,7 +5,8 @@
 //
 // In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
 //
-// BROWSERS="webkit" runs only some of them, PLUGINS is the number of plugins in the bundle.
+// BROWSERS="webkit" runs only some of them, PLUGINS is the number of plugins in the bundle. NO_SOUND_CARD=1 for a machine
+// without one, where Firefox starts no audio: what needs it is then reported as not checked, not as failed.
 //
 // Not covered: meters that stand still, menus.
 import {existsSync, mkdirSync, readFileSync} from "fs"
@@ -107,7 +108,10 @@ async function followsHost(page) {
         await audio.click()
         await page.waitForTimeout(1000)
     }
-    if (!/^Audio on/.test(await audio.innerText())) throw new Error("the browser doesn't start the audio")
+    if (!/^Audio on/.test(await audio.innerText())) {
+        if (process.env.NO_SOUND_CARD) return null
+        throw new Error("the browser doesn't start the audio")
+    }
     const before = await page.locator("#plugin").screenshot()
     await page.evaluate(() => {
         for (const slider of [...document.querySelectorAll("#params input[type=range]")].slice(0, 100)) {
@@ -219,7 +223,9 @@ async function checkPlugin(name, browser, index) {
         if (!drawn) failures.push("the editor is blank")
         if (!await dragSomething(page)) failures.push("dragging in the editor changed no parameter")
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
-        if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
+        const follows = !sound.params || await followsHost(page)
+        if (follows === null) sound.note = "PARAMETER CHANGES FROM THE HOST NOT CHECKED, no sound card"
+        else if (!follows) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()
         if (sound.params && name === "chromium") {
             const {same, of} = sound.density = await sameAtDensity2(browser, index)

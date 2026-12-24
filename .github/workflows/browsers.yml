@@ -56,8 +56,10 @@ jobs:
       - name: Check
         env:
           BROWSERS: ${{ matrix.browsers }}
+          NO_SOUND_CARD: ${{ runner.os == 'Windows' && '1' || '' }}
         run: |
-          mkdir bundles && failed=0
+          mkdir bundles
+          failed=0
           for archive in release/*.tar.gz; do tar xzf "$archive" -C bundles; done
           for bundle in bundles/*.wclap; do
               echo "== $(basename "$bundle")"
