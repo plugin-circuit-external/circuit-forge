@@ -15,6 +15,7 @@ void emscripten_glLinkProgram (GLuint);
 void emscripten_glEnable (GLenum);
 void emscripten_glDisable (GLenum);
 void emscripten_glHint (GLenum, GLenum);
+void emscripten_glBindTexture (GLenum, GLuint);
 void emscripten_glTexImage2D (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
 void emscripten_glTexSubImage2D (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*);
 void emscripten_glReadPixels (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*);
@@ -97,6 +98,27 @@ extern "C" void glHint (GLenum target, GLenum mode)
 {
     if (target == juce::gl::GL_GENERATE_MIPMAP_HINT || target == juce::gl::GL_FRAGMENT_SHADER_DERIVATIVE_HINT)
         emscripten_glHint (target, mode);
+}
+
+//==============================================================================
+// On the desktop texture 0 is a texture (without a picture): setting its parameters or drawing with it is no error. In
+// WebGL it is none, so every context gets a real one to stand in for it.
+
+static std::map<EMSCRIPTEN_WEBGL_CONTEXT_HANDLE, GLuint> defaultTextures;
+
+extern "C" void glBindTexture (GLenum target, GLuint texture)
+{
+    if (texture == 0 && target == juce::gl::GL_TEXTURE_2D)
+    {
+        auto& standIn = defaultTextures[emscripten_webgl_get_current_context()];
+
+        if (standIn == 0)
+            ::glGenTextures (1, &standIn);
+
+        texture = standIn;
+    }
+
+    emscripten_glBindTexture (target, texture);
 }
 
 //==============================================================================

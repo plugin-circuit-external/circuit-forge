@@ -70,7 +70,10 @@ public:
     ~NativeContext()
     {
         if (handle != 0)
+        {
+            defaultTextures.erase (handle);
             juce_webclap_gl_destroy (id, handle);
+        }
     }
 
     const bool isComponentsOnly;
@@ -252,6 +255,7 @@ private:
 
         if (! std::exchange (initialised, true))
         {
+            glBindTexture (GL_TEXTURE_2D, 0); // see opengl_compat.cpp
             if (context.renderer != nullptr)
                 context.renderer->newOpenGLContextCreated();
         }
@@ -473,6 +477,8 @@ void OpenGLContext::copyTexture (const Rectangle<int>& clip, const Rectangle<int
     const auto rows = flipped ? anchor.getHeight() : -anchor.getHeight();
 
     GLint previousProgram = 0, previousBuffer = 0;
+    const auto depthTest = glIsEnabled (GL_DEPTH_TEST);
+    glDisable (GL_DEPTH_TEST);
     glGetIntegerv (GL_CURRENT_PROGRAM, &previousProgram);
     glGetIntegerv (GL_ARRAY_BUFFER_BINDING, &previousBuffer);
 
@@ -494,6 +500,9 @@ void OpenGLContext::copyTexture (const Rectangle<int>& clip, const Rectangle<int
     glBindBuffer (GL_ARRAY_BUFFER, (GLuint) previousBuffer);
     glDeleteBuffers (1, &buffer);
     glUseProgram ((GLuint) previousProgram);
+
+    if (depthTest)
+        glEnable (GL_DEPTH_TEST);
 }
 
 } // namespace juce

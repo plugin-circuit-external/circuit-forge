@@ -5,6 +5,8 @@
 //   right bottom  a button that switches between two window sizes
 //   middle        a half transparent software component across the edge of the GL component
 //   'm' key       a menu (a window of its own) over the GL component
+//   'h' key       hides or shows the GL component: its context closes and is created again
+//   'c' key       from continuous repainting to one repaint on request, with the image in the lower half
 
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_opengl/juce_opengl.h>
@@ -76,9 +78,13 @@ struct GlView final : Component, private OpenGLRenderer
         texture.loadImage (image);
         ok = ok && texture.getWidth() == 37 && texture.getHeight() == 21;
 
-        ok = ok && offscreen.initialise (context, 30, 30) && offscreen.makeCurrentRenderingTarget();
-        OpenGLHelpers::clear (Colours::magenta);
-        offscreen.releaseAsRenderingTarget();
+        // JUCE's own drawing on the GPU. Magenta above, cyan below.
+        ok = ok && offscreen.initialise (context, 30, 30);
+        const auto graphics = createOpenGLGraphicsContext (context, offscreen);
+        Graphics g (*graphics);
+        g.fillAll (Colours::magenta);
+        g.setColour (Colours::cyan);
+        g.fillRect (0, 15, 30, 15);
     }
 
     void renderOpenGL() override
@@ -89,9 +95,14 @@ struct GlView final : Component, private OpenGLRenderer
         glHint (GL_LINE_SMOOTH_HINT, GL_NICEST);
         ok = ok && glGetError() == GL_NO_ERROR;
         program->use();
-        draw (0, 0, w, h / 2, 0);                                      // lower half: a gradient
+        draw (0, 0, w, h / 2, plain ? texture.getTextureID() : 0);     // lower half: a gradient, or the image
         draw (0, h / 2, w / 2, h / 2, texture.getTextureID());         // upper left: the image
         draw (w / 2, h / 2, w / 2, h / 2, offscreen.getTextureID());   // upper right: the framebuffer
+
+        glViewport (0, 0, w, h);
+        glBindTexture (GL_TEXTURE_2D, offscreen.getTextureID());
+        const Rectangle<int> area (0, h * 6 / 10, w / 4, h / 5);
+        context.copyTexture (area, area, w, h, false);                 // and again, on the gradient
     }
 
     void openGLContextClosing() override
@@ -122,7 +133,7 @@ struct GlView final : Component, private OpenGLRenderer
     OpenGLTexture texture;
     OpenGLFrameBuffer offscreen;
     GLuint buffer = 0;
-    bool ok = false;
+    bool ok = false, plain = false;
 };
 
 struct AttachedView final : Component
@@ -165,6 +176,20 @@ struct Editor final : Component
 
     bool keyPressed (const KeyPress& key) override
     {
+        if (key.getTextCharacter() == 'h')
+        {
+            gl.setVisible (! gl.isVisible());
+            return true;
+        }
+
+        if (key.getTextCharacter() == 'c')
+        {
+            gl.context.setContinuousRepainting (false);
+            gl.context.executeOnGLThread ([this] (OpenGLContext&) { gl.plain = true; }, true);
+            gl.context.triggerRepaint();
+            return true;
+        }
+
         if (key.getTextCharacter() != 'm')
             return false;
         PopupMenu menu;

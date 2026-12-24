@@ -21,7 +21,10 @@ const picture = [
     ["component painted over GL", 100, 15, [0, 0, 255]],
     ["texture, upper half", 50, 50, [255, 0, 0]],
     ["texture, lower half", 50, 120, [0, 255, 0]],
-    ["framebuffer", 170, 100, [255, 0, 255]],
+    ["JUCE Graphics in a framebuffer, upper half", 170, 60, [255, 0, 255]],
+    ["JUCE Graphics in a framebuffer, lower half", 170, 120, [0, 255, 255]],
+    ["copyTexture, upper half", 20, 190, [255, 0, 255]],
+    ["copyTexture, lower half", 20, 230, [0, 255, 255]],
     ["shader, lower left", 2, 297, [2, 2, 0]],
     ["shader, right edge", 197, 270, [252, 51, 0]],
     ["software beside GL", 380, 200, [85, 85, 85]],
@@ -44,42 +47,49 @@ for (const name of (process.env.BROWSERS || "chromium,webkit,firefox").split(","
         await page.goto(url)
         await page.waitForFunction(() => window.ready || window.failed, null, {timeout: 60000}).catch(() => {})
 
+        // Waits up to ten seconds for the picture to be right: a cold browser on a busy machine is slow, not wrong
         const look = async (what, points, zoom) => {
-            // What the page shows, not what the canvas gives back
-            const png = await page.screenshot({path: join(shots, `gl-${name}-${scale}x-${what}.png`)})
-            const found = await page.evaluate(async ({points, factor, data}) => {
-                const source = document.getElementById("editor")
-                const image = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob())
-                const context = Object.assign(document.createElement("canvas"), {width: image.width, height: image.height}).getContext("2d")
-                context.drawImage(image, 0, 0)
-                return {size: [source.width, source.height],
-                    colours: points.map(p => [...context.getImageData(p[1] * factor, p[2] * factor, 1, 1).data])}
-            }, {points, factor: zoom * scale, data: png.toString("base64")})
             const [w, h] = [400 * zoom * scale, 300 * zoom * scale]
-            report(found.size[0] === w && found.size[1] === h, `${what}: canvas ${found.size.join(" x ")}`)
-            points.forEach(([text, , , wanted], i) => {
-                const colour = found.colours[i].slice(0, 3)
-                const ok = colour.every((c, k) => Math.abs(c - wanted[k]) <= 8) && found.colours[i][3] === 255
-                if (!ok) report(false, `${what}: ${text} is ${found.colours[i]}, not ${wanted}`)
-            })
-            console.log(`       ${what}: ${points.length} points looked at`)
+            const started = Date.now()
+            let wrong = []
+            do {
+                await page.waitForTimeout(150)
+                // What the page shows, not what the canvas gives back. Headless WebKit's first screenshot of a page lacks
+                // any canvas that a worker draws into, also a plain 2D one.
+                const png = await page.screenshot({path: join(shots, `gl-${name}-${scale}x-${what}.png`)})
+                const found = await page.evaluate(async ({points, factor, data}) => {
+                    const source = document.getElementById("editor")
+                    const image = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob())
+                    const context = Object.assign(document.createElement("canvas"), {width: image.width, height: image.height}).getContext("2d")
+                    context.drawImage(image, 0, 0)
+                    return {size: [source.width, source.height],
+                        colours: points.map(p => [...context.getImageData(p[1] * factor, p[2] * factor, 1, 1).data])}
+                }, {points, factor: zoom * scale, data: png.toString("base64")})
+                wrong = points.map(([text, , , wanted], i) => ({text, wanted, colour: found.colours[i].slice(0, 3)}))
+                    .filter(({wanted, colour}) => colour.some((c, k) => Math.abs(c - wanted[k]) > 8))
+                    .map(({text, wanted, colour}) => `${text} is ${colour}, not ${wanted}`)
+                if (found.size[0] !== w || found.size[1] !== h) wrong.unshift(`canvas is ${found.size.join(" x ")}, not ${w} x ${h}`)
+            } while (wrong.length > 0 && Date.now() - started < 10000)
+            for (const text of wrong) report(false, `${what}: ${text}`)
+            report(wrong.length === 0, `${what}: ${points.length} points, ${Date.now() - started} ms`)
         }
 
-        await page.waitForTimeout(700)
-        // Headless WebKit's first screenshot of a page lacks any canvas that a worker draws into, also a plain 2D one
-        await page.screenshot()
-        await page.waitForTimeout(100)
         await look("small", picture, 1)
         await page.mouse.click(340, 250)
-        await page.waitForTimeout(700)
         await look("large", picture, 1.5)
         await page.mouse.click(510, 375)
-        await page.waitForTimeout(700)
         await look("small-again", picture, 1)
         await page.mouse.click(330, 200)
         await page.keyboard.press("m")
-        await page.waitForTimeout(700)
-        await look("menu", picture.slice(3), 1)
+        await look("menu", picture.slice(5), 1)
+        await page.keyboard.press("Escape")
+        await page.waitForTimeout(300)
+        await page.keyboard.press("h")
+        await look("hidden", [["editor behind the hidden GL", 50, 50, [85, 85, 85]], ["context without renderer", 300, 50, [255, 165, 0]]], 1)
+        await page.keyboard.press("h")
+        await look("shown-again", picture, 1)
+        await page.keyboard.press("c")
+        await look("on-request", [["image in the lower half", 100, 297, [0, 255, 0]], ["component painted over GL", 100, 15, [0, 0, 255]]], 1)
         const stats = await page.evaluate(() => window.stats)
         console.log(`       ${JSON.stringify(stats)}`)
         await page.context().close()

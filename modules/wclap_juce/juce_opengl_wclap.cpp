@@ -6,6 +6,7 @@
 #include <juce_opengl/juce_opengl.h>
 
 #include <emscripten.h>
+#include <emscripten/html5_webgl.h>
 
 #include <chrono>
 #include <map>
