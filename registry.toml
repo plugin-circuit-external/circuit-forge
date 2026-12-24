@@ -247,13 +247,14 @@ upstream = "https://github.com/mtytel/helm"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "instrument"
-wave = "gl"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 2506
+release = "0.9.0"
 commit = "abdedd527e"
 kloc = 37.7
 risks = ["threads", "opengl", "url"]
-note = "the editor draws with JUCE OpenGL and shaders; archived upstream"
+note = "the editor draws with JUCE OpenGL and shaders; archived upstream; compared with the original engine bit for bit"
 
 [[plugin]]
 name = "Vaporizer2"
