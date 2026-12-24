@@ -4,6 +4,9 @@ For whoever ports the next one, person or agent. One port at a time, from start 
 
 ## Steps
 
+0. **Take the next entry** of [registry.toml](registry.toml) with `status = "candidate"`, set it to `porting`, and at the
+   end to `passed` or `blocked` with the reason. Never port a repository that isn't in the list, and never add one: GitHub
+   search is full of fake repositories named after commercial plugins.
 1. **Look first.** Licence (it must allow a public fork), framework, submodules, and `grep` the sources for threads, locks,
    file access, OpenGL, web views, network and SIMD. Write down what will not work.
 2. **Fork folder.** Clone next to `circuit-forge`, branch `wclap` from the latest release tag. Fetch only the submodules

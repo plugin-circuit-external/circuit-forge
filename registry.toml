@@ -1,0 +1,1723 @@
+# Which plugins to port, in this order. Only a person adds entries. Never take a repository from a search: GitHub is full
+# of fake ones named after commercial plugins (seen 2026-12-24: hundreds, mostly tagged Rust, with near-identical stars).
+#
+# wave:   trial = supervised first run; 1 = JUCE with CMake; 2 = older JUCE, or something unusual; 3 = needs a new kit
+#         (DPF, iPlug, VST3 SDK, Rust); 4 = very hard. Within a wave the most starred first.
+# status: candidate, porting, passed, blocked (reason in note).
+# risks:  words found in the plugin's own sources on 2026-12-24, not proof: "url" can be a mere link in the editor.
+# commit: the default branch when scanned. Port the latest release if there is one. Read the licence again before porting:
+#         "license" is mostly GitHub's guess.
+
+[[plugin]]
+name = "RipplerX"
+upstream = "https://github.com/tiagolr/ripplerx"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "done"
+status = "passed"
+stars = 684
+
+[[plugin]]
+name = "OB-Xf"
+upstream = "https://github.com/surge-synthesizer/OB-Xf"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "done"
+status = "passed"
+stars = 560
+
+[[plugin]]
+name = "Six Sines"
+upstream = "https://github.com/baconpaul/six-sines"
+license = "MIT"
+framework = "clap-first"
+type = "instrument"
+wave = "done"
+status = "passed"
+stars = 319
+
+[[plugin]]
+name = "Signalsmith Basics"
+upstream = "https://github.com/Signalsmith-Audio/basics"
+license = "MIT"
+framework = "clap-first"
+type = "effect"
+wave = "done"
+status = "passed"
+stars = 129
+note = "7 plugins, HTML editor"
+
+[[plugin]]
+name = "Dexed"
+upstream = "https://github.com/asb2m10/dexed"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "trial"
+status = "candidate"
+stars = 3735
+release = "v1.1.1"
+commit = "c314161a25"
+kloc = 14.7
+risks = ["url"]
+note = "DX7 cartridges are files; MTS-ESP and tuning UI"
+
+[[plugin]]
+name = "Odin 2"
+upstream = "https://github.com/TheWaveWarden/odin2"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "trial"
+status = "candidate"
+stars = 838
+release = "v2.4.2"
+commit = "4723479007"
+kloc = 106.6
+risks = ["url", "threads"]
+note = "needed 12+ GB for its first native load in another port: see PORTING.md"
+
+[[plugin]]
+name = "Room Reverb"
+upstream = "https://github.com/cvde/RoomReverb"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "trial"
+status = "candidate"
+stars = 150
+release = "v1.4.1"
+commit = "11f2de0250"
+kloc = 3.2
+note = "small, no risks found"
+
+[[plugin]]
+name = "ZL Equalizer"
+upstream = "https://github.com/ZL-Audio/ZLEqualizer"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 1124
+release = "1.4.2"
+commit = "0d20174a53"
+kloc = 36.0
+risks = ["threads", "inline-asm"]
+
+[[plugin]]
+name = "Airwindows Consolidated"
+upstream = "https://github.com/baconpaul/airwin2rack"
+license = "MIT"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 773
+release = "v2.12.0"
+commit = "3117e4ac6f"
+kloc = 406.0
+risks = ["url"]
+note = "hundreds of effects in one plugin: watch size and first load"
+
+[[plugin]]
+name = "Fire"
+upstream = "https://github.com/jerryuhoo/Fire"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 660
+release = "v2.1.1"
+commit = "3cb88238fa"
+kloc = 86.5
+risks = ["threads", "url"]
+
+[[plugin]]
+name = "Noise Repellent"
+upstream = "https://github.com/lucianodato/noise-repellent"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 587
+release = "v0.5.0"
+commit = "5c81b9f59e"
+kloc = 6.0
+
+[[plugin]]
+name = "PeakEater"
+upstream = "https://github.com/vvvar/PeakEater"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 481
+release = "v0.8.2"
+commit = "a99b8db4e6"
+kloc = 3.5
+
+[[plugin]]
+name = "Maim"
+upstream = "https://github.com/ArdenButterfield/Maim"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 396
+release = "v1.1.1"
+commit = "985ed20943"
+kloc = 5.6
+risks = ["url"]
+note = "bundles the LAME and Blade MP3 encoders: check their licences"
+
+[[plugin]]
+name = "ChowMatrix"
+upstream = "https://github.com/Chowdhury-DSP/ChowMatrix"
+license = "BSD-3-Clause"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 349
+release = "v1.3.0"
+commit = "40d8e0ef1f"
+kloc = 8.9
+risks = ["threads"]
+
+[[plugin]]
+name = "GATE-12"
+upstream = "https://github.com/tiagolr/gate12"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 334
+release = "v1.3.3"
+commit = "df65245323"
+kloc = 9.3
+note = "same author and structure as RipplerX"
+
+[[plugin]]
+name = "TIME-12"
+upstream = "https://github.com/tiagolr/time12"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 325
+release = "v1.2.3"
+commit = "cb86fd616c"
+kloc = 8.4
+note = "same author as RipplerX"
+
+[[plugin]]
+name = "REEV-R"
+upstream = "https://github.com/tiagolr/reevr"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 312
+release = "v1.4.0"
+commit = "e4d553a72c"
+kloc = 14.6
+risks = ["threads"]
+note = "impulse responses are files; loads in a thread"
+
+[[plugin]]
+name = "ZL Compressor"
+upstream = "https://github.com/ZL-Audio/ZLCompressor"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 250
+release = "0.6.1"
+commit = "c6bea01076"
+kloc = 31.2
+risks = ["threads", "inline-asm"]
+
+[[plugin]]
+name = "ChowKick"
+upstream = "https://github.com/Chowdhury-DSP/ChowKick"
+license = "BSD-3-Clause"
+framework = "juce-cmake"
+type = "instrument"
+wave = "1"
+status = "candidate"
+stars = 211
+release = "v1.2.0"
+commit = "4a11869c96"
+kloc = 3.2
+risks = ["url"]
+note = "editor is built with foleys_gui_magic"
+
+[[plugin]]
+name = "Valentine"
+upstream = "https://github.com/tote-bag-labs/valentine"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 198
+release = "v1.0.1"
+commit = "87eba9bc33"
+kloc = 1.8
+
+[[plugin]]
+name = "Schrammel OJD"
+upstream = "https://github.com/JanosGit/Schrammel_OJD"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 197
+release = "0.9.9"
+commit = "18d78cbccc"
+kloc = 1.6
+risks = ["url"]
+
+[[plugin]]
+name = "FILT-R"
+upstream = "https://github.com/tiagolr/filtr"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 188
+release = "v1.3.0"
+commit = "b42c4e0aad"
+kloc = 15.5
+note = "same author as RipplerX"
+
+[[plugin]]
+name = "QDelay"
+upstream = "https://github.com/tiagolr/qdelay"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 178
+release = "v1.2.3"
+commit = "3130de7bbb"
+kloc = 9.5
+risks = ["url"]
+note = "same author as RipplerX"
+
+[[plugin]]
+name = "Aeolus"
+upstream = "https://github.com/Archie3d/aeolus_plugin"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "1"
+status = "candidate"
+stars = 174
+release = "v0.3.0"
+commit = "1d18ce8eb6"
+kloc = 15.9
+risks = ["x86-simd", "inline-asm", "threads"]
+note = "writes wavetables to files; threads"
+
+[[plugin]]
+name = "ZL Splitter"
+upstream = "https://github.com/ZL-Audio/ZLSplitter"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 174
+release = "0.4.0"
+commit = "ec8937b035"
+kloc = 22.9
+risks = ["threads", "inline-asm"]
+note = "several output buses"
+
+[[plugin]]
+name = "CloudReverb"
+upstream = "https://github.com/xunil-cloud/CloudReverb"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 150
+release = "v0.5"
+commit = "9b913eab82"
+kloc = 9.3
+risks = ["threads"]
+
+[[plugin]]
+name = "Two Filters"
+upstream = "https://github.com/baconpaul/two-filters"
+license = "MIT"
+framework = "clap-first"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 87
+release = "v1.0.0"
+commit = "ce1a719db5"
+kloc = 8.3
+risks = ["url", "threads"]
+note = "own CLAP like Six Sines"
+
+[[plugin]]
+name = "ZL Inflator"
+upstream = "https://github.com/ZL-Audio/ZLInflator"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 63
+release = "0.3.0"
+commit = "b71bf485eb"
+kloc = 3.9
+note = "archived upstream"
+
+[[plugin]]
+name = "stftPitchShift"
+upstream = "https://github.com/jurihock/stftPitchShiftPlugin"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 63
+release = "v1.1.5"
+commit = "66520f9ae7"
+kloc = 1.4
+
+[[plugin]]
+name = "oXygen"
+upstream = "https://github.com/Wamphyre/oXygen"
+license = "BSD-3-Clause"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 61
+release = "v1.2.3"
+commit = "88f8cea25c"
+kloc = 13.4
+risks = ["threads", "onnx/ml", "x86-simd"]
+note = "the machine-learning match hits need a look"
+
+[[plugin]]
+name = "Curvessor"
+upstream = "https://github.com/unevens/Curvessor"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 58
+commit = "f3c0df3311"
+kloc = 1.7
+
+[[plugin]]
+name = "ZL Warm"
+upstream = "https://github.com/ZL-Audio/ZLWarm"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 51
+release = "0.2.1"
+commit = "48093f38c0"
+kloc = 6.5
+note = "archived upstream"
+
+[[plugin]]
+name = "ZL Limiter"
+upstream = "https://github.com/ZL-Audio/ZLLimiter"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 45
+release = "0.1.0"
+commit = "d4a3950d6c"
+kloc = 21.8
+risks = ["threads", "inline-asm"]
+
+[[plugin]]
+name = "ZL Loudness Match"
+upstream = "https://github.com/ZL-Audio/ZLLMatch"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 36
+release = "v0.2.4"
+commit = "0a567f885b"
+kloc = 4.2
+note = "archived upstream"
+
+[[plugin]]
+name = "OpenSpatialDelay"
+upstream = "https://github.com/Spatial-Media-Lab/OpenSpatialDelay"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 26
+release = "v1.0.0"
+commit = "14947a0ffa"
+kloc = 74.0
+risks = ["url"]
+note = "more than two channels"
+
+[[plugin]]
+name = "Overdraw"
+upstream = "https://github.com/unevens/Overdraw"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "candidate"
+stars = 26
+commit = "43215bdcd6"
+kloc = 1.2
+
+[[plugin]]
+name = "Noise Suppression for Voice"
+upstream = "https://github.com/werman/noise-suppression-for-voice"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 7053
+release = "v1.22"
+commit = "0b8c03b368"
+kloc = 3.7
+risks = ["threads"]
+note = "RNNoise weights"
+
+[[plugin]]
+name = "CHOW Tape Model"
+upstream = "https://github.com/jatinchowdhury18/AnalogTapeModel"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 1488
+release = "v2.11.4"
+commit = "604372e4ff"
+kloc = 8.2
+risks = ["threads", "url"]
+
+[[plugin]]
+name = "SmartAmp"
+upstream = "https://github.com/GuitarML/SmartGuitarAmp"
+license = "Apache-2.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 1343
+release = "v1.3"
+commit = "883944d1b4"
+kloc = 2.1
+note = "neural models as files"
+
+[[plugin]]
+name = "NeuralPi"
+upstream = "https://github.com/GuitarML/NeuralPi"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 1235
+release = "v1.3.0"
+commit = "8cf91089f2"
+kloc = 2.8
+note = "has a remote-control protocol for the Raspberry Pi"
+
+[[plugin]]
+name = "ShowMIDI"
+upstream = "https://github.com/gbevin/ShowMIDI"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "midi"
+wave = "2"
+status = "candidate"
+stars = 923
+release = "1.0.4"
+commit = "f46fb7e234"
+kloc = 9.2
+risks = ["midi-devices"]
+note = "shows MIDI; no sound"
+
+[[plugin]]
+name = "BYOD"
+upstream = "https://github.com/Chowdhury-DSP/BYOD"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 605
+release = "v1.3.0"
+commit = "1cf22b6ac8"
+kloc = 41.4
+risks = ["threads", "url", "x86-simd"]
+note = "neural models, circuit solver"
+
+[[plugin]]
+name = "Stochas"
+upstream = "https://github.com/surge-synthesizer/stochas"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "midi"
+wave = "2"
+status = "candidate"
+stars = 570
+release = "v1.4.0"
+commit = "bd4e22cd9a"
+kloc = 18.6
+note = "MIDI sequencer: check needs a MIDI-out test"
+
+[[plugin]]
+name = "ADLplug"
+upstream = "https://github.com/jpcima/ADLplug"
+license = "BSL-1.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 544
+release = "v1.0.2"
+commit = "a488abedf1"
+kloc = 26.7
+risks = ["child-process", "threads", "url"]
+note = "old JUCE; runs its measuring tool as another process"
+
+[[plugin]]
+name = "amsynth"
+upstream = "https://github.com/amsynth/amsynth"
+license = "GPL-2.0-or-later"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 509
+release = "release-2.0.1"
+commit = "5701bb7554"
+kloc = 13.0
+risks = ["inline-asm", "url", "threads"]
+note = "GPL-2.0-or-later; plugin and app in one tree"
+
+[[plugin]]
+name = "Monique"
+upstream = "https://github.com/surge-synthesizer/monique-monosynth"
+license = "MIT OR GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 420
+release = "Nightly"
+commit = "df7d3395bc"
+kloc = 66.8
+risks = ["opengl"]
+
+[[plugin]]
+name = "ChowCentaur"
+upstream = "https://github.com/jatinchowdhury18/KlonCentaur"
+license = "BSD-3-Clause"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 391
+release = "v1.4.0"
+commit = "f3bb633a59"
+kloc = 4.7
+note = "old JUCE"
+
+[[plugin]]
+name = "Frequalizer"
+upstream = "https://github.com/ffAudio/Frequalizer"
+license = "BSD-3-Clause"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 378
+commit = "c4b1b611c8"
+kloc = 1.6
+risks = ["url", "opengl", "threads"]
+note = "editor draws with OpenGL, probably optional"
+
+[[plugin]]
+name = "JC303"
+upstream = "https://github.com/midilab/jc303"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 330
+release = "v0.14.1"
+commit = "93bf58fe7d"
+kloc = 29.9
+risks = ["inline-asm"]
+
+[[plugin]]
+name = "Bram's smartelectronix plugins"
+upstream = "https://github.com/bdejong/smartelectronix"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 322
+release = "latest"
+commit = "248d2c4044"
+kloc = 33.3
+risks = ["url", "inline-asm", "x86-simd"]
+note = "several plugins, use its new CMake build"
+
+[[plugin]]
+name = "SmartPedal"
+upstream = "https://github.com/GuitarML/SmartGuitarPedal"
+license = "Apache-2.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 300
+release = "v1.5"
+commit = "fede0242a4"
+kloc = 1.8
+note = "neural models as files"
+
+[[plugin]]
+name = "Dusk Audio plugins"
+upstream = "https://github.com/dusk-audio/dusk-audio-plugins"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 291
+release = "multi-q-v0.10.11"
+commit = "baea824024"
+kloc = 238.7
+risks = ["threads", "x86-simd", "inline-asm"]
+note = "about 10 plugins; needs its helper repos"
+
+[[plugin]]
+name = "Wavetable"
+upstream = "https://github.com/FigBug/Wavetable"
+license = "BSD-3-Clause"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 226
+release = "v1.0.37"
+commit = "841805a1e2"
+kloc = 8.7
+risks = ["url"]
+note = "Gin modules on the author's JUCE; large wavetable set"
+
+[[plugin]]
+name = "CTAGDRC"
+upstream = "https://github.com/p-hlp/CTAGDRC"
+license = "GPL-3.0"
+framework = "juce-projucer"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 225
+commit = "c113ccc5be"
+kloc = 3.3
+note = "Projucer, old JUCE"
+
+[[plugin]]
+name = "Proteus"
+upstream = "https://github.com/GuitarML/Proteus"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 211
+release = "v1.2"
+commit = "f86335b8bd"
+kloc = 1.4
+note = "neural models as files"
+
+[[plugin]]
+name = "mda plugins"
+upstream = "https://github.com/hollance/mda-plugins-juce"
+license = "MIT"
+framework = "juce-projucer"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 201
+release = "v1.1.0"
+commit = "552702479a"
+kloc = 34.6
+note = "24 small plugins, one Projucer file each"
+
+[[plugin]]
+name = "Squeezer"
+upstream = "https://github.com/mzuther/Squeezer"
+license = "GPL-3.0"
+framework = "juce-projucer"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 187
+release = "v2.5.4"
+commit = "632f2bb96c"
+kloc = 22.0
+note = "Projucer, old JUCE"
+
+[[plugin]]
+name = "The Kiss of Shame"
+upstream = "https://github.com/hollance/TheKissOfShame"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 165
+release = "v1.0.2"
+commit = "2d43f68478"
+kloc = 3.3
+risks = ["opengl"]
+note = "OpenGL editor, large images"
+
+[[plugin]]
+name = "ChowMultiTool"
+upstream = "https://github.com/Chowdhury-DSP/ChowMultiTool"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 149
+release = "v1.1.0"
+commit = "fed56c01a1"
+kloc = 56.4
+risks = ["threads", "url"]
+
+[[plugin]]
+name = "K-Meter"
+upstream = "https://github.com/mzuther/K-Meter"
+license = "GPL-3.0"
+framework = "juce-projucer"
+type = "analyzer"
+wave = "2"
+status = "candidate"
+stars = 136
+release = "v2.8.2"
+commit = "f6f1a748c9"
+kloc = 22.8
+note = "Projucer, old JUCE"
+
+[[plugin]]
+name = "Andes"
+upstream = "https://github.com/artfwo/andes"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 132
+release = "v0.2"
+commit = "1fae551d87"
+kloc = 2.5
+note = "old JUCE"
+
+[[plugin]]
+name = "Chameleon"
+upstream = "https://github.com/GuitarML/Chameleon"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 89
+release = "v1.2.0"
+commit = "bf0b03b4eb"
+kloc = 1.1
+
+[[plugin]]
+name = "coopiano"
+upstream = "https://github.com/peterc/coopiano"
+license = "MIT"
+framework = "other"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 85
+commit = "bba9e06713"
+kloc = 5.0
+risks = ["threads"]
+note = "not JUCE"
+
+[[plugin]]
+name = "TS-M1N3"
+upstream = "https://github.com/GuitarML/TS-M1N3"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 64
+release = "v1.2.0"
+commit = "f1cf48c318"
+kloc = 0.8
+
+[[plugin]]
+name = "PAPU"
+upstream = "https://github.com/FigBug/PAPU"
+license = "GPL-2.0-or-later"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 59
+release = "v1.2.10"
+commit = "078990022d"
+kloc = 4.0
+note = "Gin modules on the author's JUCE"
+
+[[plugin]]
+name = "SID"
+upstream = "https://github.com/FigBug/SID"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 59
+release = "v1.1.10"
+commit = "56c45cd758"
+kloc = 1.1
+note = "Gin modules on the author's JUCE"
+
+[[plugin]]
+name = "SN76489"
+upstream = "https://github.com/FigBug/SN76489"
+license = "LGPL-2.1"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 56
+release = "v1.1.10"
+commit = "52f5850681"
+kloc = 2.2
+note = "Gin modules on the author's JUCE"
+
+[[plugin]]
+name = "Tuning Workbench Synth"
+upstream = "https://github.com/surge-synthesizer/tuning-workbench-synth"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 49
+release = "Nightly"
+commit = "ddf9cef1af"
+kloc = 5.3
+risks = ["url"]
+note = "old JUCE"
+
+[[plugin]]
+name = "Piano"
+upstream = "https://github.com/FigBug/Piano"
+license = "GPL-2.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 47
+release = "v1.0.14"
+commit = "1718ff482f"
+kloc = 72.9
+risks = ["x86-simd"]
+note = "its README says GPL-3.0, its licence file GPL-2.0"
+
+[[plugin]]
+name = "Voc"
+upstream = "https://github.com/FigBug/Voc"
+license = "LGPL-2.1"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 40
+release = "v1.1.10"
+commit = "ae733f8281"
+kloc = 1.9
+note = "Gin modules on the author's JUCE"
+
+[[plugin]]
+name = "aquanode plugins"
+upstream = "https://github.com/aquanodemusic/aquanode-plugins"
+license = "AGPL-3.0"
+framework = "juce-projucer"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 39
+release = "multiversion"
+commit = "35f0676f1d"
+kloc = 1666.9
+risks = ["threads", "url", "x86-simd"]
+note = "about 50 plugins, archived upstream; Droplets and TapElectric are in our catalog"
+
+[[plugin]]
+name = "RP2A03"
+upstream = "https://github.com/FigBug/RP2A03"
+license = "LGPL-2.1"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 37
+release = "v1.1.10"
+commit = "f8d0c9182e"
+kloc = 4.5
+note = "Gin modules on the author's JUCE"
+
+[[plugin]]
+name = "SMPLComp"
+upstream = "https://github.com/p-hlp/SMPLComp"
+license = "GPL-3.0"
+framework = "juce-projucer"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 27
+commit = "c228ec65f1"
+kloc = 2.3
+note = "Projucer, old JUCE"
+
+[[plugin]]
+name = "Organ"
+upstream = "https://github.com/FigBug/Organ"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "2"
+status = "candidate"
+stars = 26
+release = "v1.0.14"
+commit = "552dde7045"
+kloc = 15.4
+note = "Gin modules on the author's JUCE"
+
+[[plugin]]
+name = "RSBrokenMedia"
+upstream = "https://github.com/reillypascal/RSBrokenMedia"
+license = "GPL-3.0"
+framework = "juce-projucer"
+type = "effect"
+wave = "2"
+status = "candidate"
+stars = 18
+release = "0.3.1"
+commit = "5962465f7f"
+kloc = 8.5
+note = "Projucer"
+
+[[plugin]]
+name = "Neural Amp Modeler"
+upstream = "https://github.com/sdatkinson/NeuralAmpModelerPlugin"
+license = "MIT"
+framework = "iplug2"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 3133
+release = "v0.8.2"
+commit = "698c4e2f8e"
+kloc = 3.7
+risks = ["x86-simd"]
+note = "iPlug2; models are files the user picks"
+
+[[plugin]]
+name = "Dragonfly Reverb"
+upstream = "https://github.com/michaelwillis/dragonfly-reverb"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 1195
+release = "3.2.10"
+commit = "faf0322e8d"
+kloc = 28.6
+risks = ["inline-asm", "threads", "x86-simd"]
+note = "4 plugins; good first DPF port"
+
+[[plugin]]
+name = "OctaSine"
+upstream = "https://github.com/greatest-ape/OctaSine"
+license = "AGPL-3.0"
+framework = "nih-plug"
+type = "instrument"
+wave = "3"
+status = "candidate"
+stars = 826
+release = "v0.9.1"
+commit = "e347a9334a"
+kloc = 20.5
+note = "Rust"
+
+[[plugin]]
+name = "master_me"
+upstream = "https://github.com/trummerschlunk/master_me"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 774
+release = "1.3.1"
+commit = "ea93d78a2b"
+kloc = 50.8
+risks = ["x86-simd"]
+note = "Faust"
+
+[[plugin]]
+name = "Uhhyou plugins"
+upstream = "https://github.com/ryukau/VSTPlugins"
+license = "GPL-3.0"
+framework = "vst3sdk"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 396
+release = "UhhyouPlugins0.71.0"
+commit = "1de53ed65b"
+kloc = 102.3
+note = "dozens of plugins, VSTGUI editor"
+
+[[plugin]]
+name = "ZamAudio plugins"
+upstream = "https://github.com/zamaudio/zam-plugins"
+license = "GPL-2.0-or-later"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 331
+release = "4.5"
+commit = "989716bb42"
+kloc = 102.5
+risks = ["x86-simd", "opengl"]
+note = "about 23 plugins, GPL-2.0-or-later"
+
+[[plugin]]
+name = "Wolf Shaper"
+upstream = "https://github.com/wolf-plugins/wolf-shaper"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 267
+release = "v1.0.2"
+commit = "d38cc33d48"
+kloc = 8.6
+
+[[plugin]]
+name = "Ninjas 2"
+upstream = "https://github.com/clearly-broken-software/ninjas2"
+license = "GPL-3.0"
+framework = "dpf"
+type = "instrument"
+wave = "3"
+status = "candidate"
+stars = 188
+release = "v0.2.0"
+commit = "2a1fe3fe20"
+kloc = 50.6
+risks = ["x86-simd", "inline-asm"]
+note = "archived upstream; samples are files"
+
+[[plugin]]
+name = "Wolf Spectrum"
+upstream = "https://github.com/wolf-plugins/wolf-spectrum"
+license = "GPL-3.0"
+framework = "dpf"
+type = "analyzer"
+wave = "3"
+status = "candidate"
+stars = 157
+release = "v1.0.0"
+commit = "06fde79026"
+kloc = 2.9
+
+[[plugin]]
+name = "Actuate"
+upstream = "https://github.com/ardura/Actuate"
+license = "GPL-3.0"
+framework = "nih-plug"
+type = "instrument"
+wave = "3"
+status = "candidate"
+stars = 153
+release = "v1.4.5"
+commit = "047957af8d"
+kloc = 26.5
+note = "Rust"
+
+[[plugin]]
+name = "Lamb"
+upstream = "https://github.com/magnetophon/lamb-rs"
+license = "AGPL-3.0"
+framework = "nih-plug"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 139
+release = "v2.1.0"
+commit = "d9215ed301"
+kloc = 25.3
+note = "Rust and Faust"
+
+[[plugin]]
+name = "Fogpad"
+upstream = "https://github.com/igorski/fogpad"
+license = "MIT"
+framework = "vst3sdk"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 133
+release = "1.0.3"
+commit = "2e86191732"
+kloc = 3.9
+note = "VSTGUI editor"
+
+[[plugin]]
+name = "Cocoa Delay"
+upstream = "https://github.com/tesselode/cocoa-delay"
+license = "MIT"
+framework = "iplug"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 108
+release = "v1.0"
+commit = "3aa3a625d3"
+kloc = 3.1
+note = "old iPlug"
+
+[[plugin]]
+name = "String Machine"
+upstream = "https://github.com/jpcima/string-machine"
+license = "BSL-1.0"
+framework = "dpf"
+type = "instrument"
+wave = "3"
+status = "candidate"
+stars = 81
+release = "v0.1.0"
+commit = "7050cb1516"
+kloc = 16.0
+
+[[plugin]]
+name = "Nekobi"
+upstream = "https://github.com/DISTRHO/Nekobi"
+license = "GPL-2.0-or-later"
+framework = "dpf"
+type = "instrument"
+wave = "3"
+status = "candidate"
+stars = 67
+commit = "276f0c469a"
+kloc = 11.2
+note = "GPL-2.0-or-later"
+
+[[plugin]]
+name = "Homecorrupter"
+upstream = "https://github.com/igorski/homecorrupter"
+license = "MIT"
+framework = "vst3sdk"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 67
+release = "1.2.0"
+commit = "83503c6d4f"
+kloc = 3.8
+note = "VSTGUI editor"
+
+[[plugin]]
+name = "Spectacle"
+upstream = "https://github.com/jpcima/spectacle"
+license = "ISC"
+framework = "dpf"
+type = "analyzer"
+wave = "3"
+status = "candidate"
+stars = 64
+release = "v2.0"
+commit = "540d98ac38"
+kloc = 5.5
+risks = ["threads"]
+
+[[plugin]]
+name = "MVerb"
+upstream = "https://github.com/DISTRHO/MVerb"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 62
+commit = "5ae9f57164"
+kloc = 1.6
+
+[[plugin]]
+name = "Transformant"
+upstream = "https://github.com/igorski/transformant"
+license = "MIT"
+framework = "vst3sdk"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 60
+release = "1.1.0"
+commit = "2c233c5f68"
+kloc = 3.7
+risks = ["x86-simd"]
+note = "VSTGUI editor"
+
+[[plugin]]
+name = "Stone Phaser"
+upstream = "https://github.com/jpcima/stone-phaser"
+license = "BSL-1.0"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 51
+release = "v0.1.2"
+commit = "f057ea5c1e"
+kloc = 27.4
+
+[[plugin]]
+name = "Polarity SC Dark"
+upstream = "https://github.com/polarity/plugin.nih.polarity-sc-dark"
+license = "GPL-3.0"
+framework = "nih-plug"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 48
+commit = "cc990a1905"
+kloc = 33.1
+risks = ["threads"]
+note = "Rust"
+
+[[plugin]]
+name = "Subhoofer"
+upstream = "https://github.com/ardura/Subhoofer"
+license = "GPL-3.0-or-later"
+framework = "nih-plug"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 47
+release = "v2.2.3"
+commit = "19ea26b500"
+kloc = 2.3
+note = "Rust; licence only named in Cargo.toml"
+
+[[plugin]]
+name = "Rechoir"
+upstream = "https://github.com/igorski/rechoir"
+license = "MIT"
+framework = "vst3sdk"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 42
+release = "1.0.0"
+commit = "583d9a6297"
+kloc = 5.1
+note = "VSTGUI editor"
+
+[[plugin]]
+name = "DISTRHO Mini Series"
+upstream = "https://github.com/DISTRHO/Mini-Series"
+license = "LGPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 35
+commit = "b290b09bb5"
+kloc = 7.8
+note = "3 plugins"
+
+[[plugin]]
+name = "Flutterbird"
+upstream = "https://github.com/tesselode/flutterbird"
+license = "MIT"
+framework = "iplug"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 32
+release = "v1.0.1"
+commit = "e1e0e3cfa5"
+kloc = 1.4
+note = "old iPlug"
+
+[[plugin]]
+name = "WSTD EQ"
+upstream = "https://github.com/Wasted-Audio/wstd-eq"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 23
+release = "v1.1.1"
+commit = "5abf68ba76"
+kloc = 0.2
+note = "generated from Pure Data by hvcc"
+
+[[plugin]]
+name = "Kars"
+upstream = "https://github.com/DISTRHO/Kars"
+license = "ISC"
+framework = "dpf"
+type = "instrument"
+wave = "3"
+status = "candidate"
+stars = 19
+commit = "769b1a3193"
+kloc = 0.4
+
+[[plugin]]
+name = "fverb"
+upstream = "https://github.com/jpcima/fverb"
+license = "BSD-2-Clause"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 18
+commit = "be9cd52dfd"
+kloc = 4.7
+risks = ["x86-simd"]
+
+[[plugin]]
+name = "WSTD FLDR"
+upstream = "https://github.com/Wasted-Audio/wstd-fldr"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 5
+release = "v1.1.1"
+commit = "96c96878ac"
+kloc = 0.2
+note = "generated from Pure Data by hvcc"
+
+[[plugin]]
+name = "Bespoke"
+upstream = "https://github.com/BespokeSynth/BespokeSynth"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 4808
+release = "v1.3.0"
+commit = "f912d05861"
+kloc = 195.3
+risks = ["url", "opengl", "child-process", "threads", "midi-devices"]
+note = "a whole modular studio, OpenGL, Python"
+
+[[plugin]]
+name = "Surge XT"
+upstream = "https://github.com/surge-synthesizer/surge"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 4264
+release = "v1.4.0"
+commit = "99b9d86ffb"
+kloc = 189.2
+risks = ["threads", "lua/js", "url", "midi-devices"]
+note = "very large; Lua; factory data as files"
+
+[[plugin]]
+name = "NeuralNote"
+upstream = "https://github.com/DamRsn/NeuralNote"
+license = "Apache-2.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 3759
+release = "v2.2.1"
+commit = "ddfa328de4"
+kloc = 12.4
+risks = ["threads", "url"]
+note = "ONNX model"
+
+[[plugin]]
+name = "Cardinal"
+upstream = "https://github.com/DISTRHO/Cardinal"
+license = "GPL-3.0"
+framework = "dpf"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 3319
+release = "26.02"
+commit = "c4bbb484d3"
+kloc = 105.0
+risks = ["opengl", "x86-simd", "inline-asm"]
+note = "VCV Rack in a plugin, OpenGL editor"
+
+[[plugin]]
+name = "Helm"
+upstream = "https://github.com/mtytel/helm"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 2506
+commit = "abdedd527e"
+kloc = 37.7
+risks = ["threads", "opengl", "url"]
+note = "OpenGL editor, archived upstream"
+
+[[plugin]]
+name = "Vital (needs another name)"
+upstream = "https://github.com/mtytel/vital"
+license = "GPL-3.0"
+framework = "juce-projucer"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 2275
+commit = "636ca0ef51"
+kloc = 109.4
+risks = ["opengl", "threads", "x86-simd"]
+note = "OpenGL editor. The name, the web services and the free version's presets may not be used"
+
+[[plugin]]
+name = "Camomile"
+upstream = "https://github.com/pierreguillot/Camomile"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "4"
+status = "candidate"
+stars = 1007
+release = "v1.0.7"
+commit = "03fe380532"
+kloc = 23.3
+risks = ["threads"]
+note = "embeds Pure Data"
+
+[[plugin]]
+name = "osci-render"
+upstream = "https://github.com/jameshball/osci-render"
+license = "GPL-3.0"
+framework = "juce-projucer"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 752
+release = "v2.9.9.3"
+commit = "e2d0cfd73f"
+kloc = 109.6
+risks = ["opengl", "child-process", "threads", "url"]
+note = "OpenGL; read its TRADEMARKS.md first: names and logos are not under the GPL"
+
+[[plugin]]
+name = "Vaporizer2"
+upstream = "https://github.com/VASTDynamics/Vaporizer2"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 619
+release = "v3.5.0"
+commit = "1c56c4be30"
+kloc = 121.5
+risks = ["inline-asm", "url", "threads", "opengl", "x86-simd"]
+
+[[plugin]]
+name = "Shortcircuit XT"
+upstream = "https://github.com/surge-synthesizer/shortcircuit-xt"
+license = "MIT"
+framework = "juce-cmake"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 600
+release = "Nightly"
+commit = "f7a47002c8"
+kloc = 109.0
+risks = ["threads", "x86-simd", "url"]
+note = "sampler; samples are files"
+
+[[plugin]]
+name = "INTERSECT"
+upstream = "https://github.com/tucktuckg00se/INTERSECT"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 367
+release = "v0.20.2"
+commit = "5548acbccd"
+kloc = 43.7
+risks = ["threads", "url", "child-process", "lua/js", "onnx/ml"]
+note = "sampler with ONNX stem separation"
+
+[[plugin]]
+name = "Formula"
+upstream = "https://github.com/soundspear/formula"
+license = "BSL-1.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "4"
+status = "candidate"
+stars = 248
+release = "1.2.2"
+commit = "b10ddf3b74"
+kloc = 5.9
+risks = ["threads", "url", "inline-asm"]
+note = "compiles C code at run time"
+
+[[plugin]]
+name = "Geonkick"
+upstream = "https://github.com/quamplex/geonkick"
+license = "GPL-3.0"
+framework = "other"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 209
+release = "v3.9.3"
+commit = "50a98b94f6"
+kloc = 51.3
+risks = ["threads"]
+note = "own GUI toolkit"
+
+[[plugin]]
+name = "Drumlabooh"
+upstream = "https://github.com/psemiletov/drumlabooh"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 149
+release = "14.2.0"
+commit = "8a72feffad"
+kloc = 28.5
+risks = ["threads", "url"]
+note = "drum kits are files"
+
+[[plugin]]
+name = "sfizz"
+upstream = "https://github.com/sfztools/sfizz-ui"
+license = "BSD-2-Clause"
+framework = "vst3sdk"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 105
+release = "1.2.3"
+commit = "91e952e7ed"
+kloc = 29.1
+risks = ["threads"]
+note = "SFZ player; samples are files; VSTGUI"
+
+[[plugin]]
+name = "Floe"
+upstream = "https://github.com/floe-audio/Floe"
+license = "GPL-3.0-or-later"
+framework = "clap-first"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 100
+release = "v2.0.9"
+commit = "226e81b967"
+kloc = 204.5
+risks = ["x86-simd", "lua/js", "threads", "opengl", "child-process", "inline-asm", "url"]
+note = "Zig build, own GUI, sample libraries"
+
+[[plugin]]
+name = "64klang"
+upstream = "https://github.com/gopher-atz/64klang"
+license = "MIT"
+framework = "vst3sdk"
+type = "instrument"
+wave = "4"
+status = "candidate"
+stars = 291
+release = "v3.0.0-rc.6"
+commit = "29ef1a3295"
+kloc = 124.7
+risks = ["threads", "inline-asm", "x86-simd", "child-process"]
+note = "port 64klang3, not 64klang2; engine written with x86 SIMD intrinsics"
+
+[[plugin]]
+name = "SQ8L"
+upstream = "https://github.com/sq8l-revival/SQ8L"
+license = "none for the engine"
+framework = "dpf"
+type = "instrument"
+wave = "blocked"
+status = "blocked"
+stars = 166
+commit = "f05072e85a"
+kloc = 53.7
+risks = ["opengl", "x86-simd", "inline-asm"]
+note = "LICENSE.md grants no licence for the original engine, artwork and sounds"
