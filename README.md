@@ -43,8 +43,20 @@ How to do one: [PORTING.md](PORTING.md).
 - A port must not need our bridge: it runs in every WCLAP host. The original wclap-bridge doesn't load modules with C++
   exceptions yet, so set `CIRCUIT_FORGE_EXCEPTIONS` to `OFF` for plugins that need none.
 
-## Licences
+## Licence: use it, also commercially
 
-Parts of `modules/wclap_juce/`, `test-host/` and the JUCE patch come from
-[open-webclap](https://github.com/andremichelle/open-webclap) (MIT, `licenses/`). JUCE itself and changes to it are under
-JUCE's licence (AGPLv3 or commercial), which covers every port that uses it.
+The kit is under the [MIT licence](LICENSE). Build your own plugins with it, open or closed source, free or paid, and learn
+or copy from it as you like. We want developers to ship their products as WebCLAPs. You only keep the licence text with
+copies of the kit's code, also with the parts that end up in your plugin.
+
+What you build on has its own terms:
+
+- **JUCE plugins.** Our JUCE code (`modules/wclap_juce/`) is MIT, but it does nothing without JUCE, and JUCE isn't ours: use it
+  under the AGPLv3 or a [commercial JUCE licence](https://juce.com/get-juce/), as for any other JUCE plugin. The same
+  applies to our patch for JUCE and to the short pieces adapted from JUCE in `native/files.cpp` and
+  `juce_opengl_wclap.cpp`.
+- **DPF plugins.** DPF is under the ISC licence, which allows commercial use. `modules/wclap_dpf/plugin.cpp` and our patch
+  contain parts of it (`licenses/DPF-ISC.txt`).
+- **[open-webclap](https://github.com/andremichelle/open-webclap)**, MIT: parts of `modules/wclap_juce/`, `test-host/` and the JUCE
+  patch come from it (`licenses/open-webclap-MIT.txt`).
+- **Plugins we ported** keep the licence of their authors, often the GPL. The kit changes nothing about that.
