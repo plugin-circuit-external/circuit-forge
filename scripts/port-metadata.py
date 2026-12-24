@@ -12,6 +12,7 @@ import functools
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -132,7 +133,8 @@ def files_of(build):
     log = [line.split("\t") for line in (build / ".ninja_log").read_text().splitlines()[1:]]
     built = sorted({fields[3] for fields in log if len(fields) > 3 and fields[3] in known and not fields[3].endswith((".o", ".obj")) and (build / fields[3]).exists()})
     for i in range(0, len(built), 200):
-        names |= set(subprocess.run(["ninja", "-C", str(build), "-t", "inputs", *built[i:i + 200]], capture_output=True, text=True).stdout.splitlines())
+        lines = subprocess.run(["ninja", "-C", str(build), "-t", "inputs", *built[i:i + 200]], capture_output=True, text=True).stdout.splitlines()
+        names |= {shlex.split(line)[0] if line.startswith("'") else line for line in lines}  # quoted if there is a space in it
     paths = {Path(os.path.realpath(build / name)) for name in names}
     fetched = (build / "_deps", build / "dpf")  # sources in the build folder, dpf is the kit's patched copy
     return {path for path in paths if path.is_file() and (build not in path.parents or any(folder in path.parents for folder in fetched))}

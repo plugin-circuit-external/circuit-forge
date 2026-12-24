@@ -27,6 +27,8 @@ parameters, ids or state format.
 ## Done means
 
 - `check-port.sh` prints `PASS`. Never loosen the check to get there; if the check is wrong, stop and say so.
+- After any change to the engine: presets rendered natively by the original's engine and by ours, with the same random seed,
+  are identical to the bit. Build both for `x86_64` if the original was made for Intel.
 - After any change to parameter code: ids, names, ranges and defaults are the same as in the unchanged plugin.
 - The port's notes list what doesn't work.
 - The bundle has the licence, the original author's copyright, a line that this is a modified version of which commit, and
@@ -94,6 +96,7 @@ take the next one.
 | Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |
 | Firefox or WebKit has no WebGL on Linux | They need a display, also headless. `check-port.sh` starts Xvfb if there is none |
 | "EDITOR NOT CHECKED, this WebKit has no WebGL in workers" | JUCE's OpenGL editors draw in a worker. WebKit on Linux can't do that there, so the check skips the editor in that one browser. Run the check once on a Mac, where WebKit can |
+| An oscillator sounds slightly different from the Intel original | A `double` above 2^32 converted to `unsigned int` wraps on Intel, but WebAssembly and ARM clamp it. Convert to `long long` first. `-fsanitize=undefined` finds these places. Add `-fwrapv` if phases are integers that overflow |
 | A notice you changed isn't in the bundle | Files copied after linking are only copied when it links again: touch a source file |
 
 ## Limits
