@@ -100,14 +100,14 @@ upstream = "https://github.com/michaelwillis/dragonfly-reverb"
 license = "GPL-3.0"
 framework = "dpf"
 type = "effect"
-wave = "gl"
-status = "candidate"
+wave = "done"
+status = "passed"
 stars = 1195
 release = "3.2.10"
 commit = "faf0322e8d"
 kloc = 28.6
 risks = ["inline-asm", "threads", "x86-simd", "opengl"]
-note = "editor on DPF's OpenGL window; 4 plugins; good first DPF port"
+note = "four bundles from one port; needed fixes in DPF's GLES drawing"
 
 [[plugin]]
 name = "master_me"
@@ -248,7 +248,7 @@ license = "GPL-3.0"
 framework = "juce-cmake"
 type = "instrument"
 wave = "gl"
-status = "candidate"
+status = "porting"
 stars = 2506
 commit = "abdedd527e"
 kloc = 37.7
