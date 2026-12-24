@@ -20,7 +20,7 @@ runs:
       shell: bash
       run: |
         git clone -q --branch plugin-circuit https://github.com/plugin-circuit/wclap-bridge wclap-bridge
-        git -C wclap-bridge checkout -q fc2dcfc
+        git -C wclap-bridge checkout -q fa36d82
         git -C wclap-bridge submodule update -q --init --recursive --depth 1
     - name: Install browsers
       shell: bash
