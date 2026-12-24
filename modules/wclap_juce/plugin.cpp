@@ -231,7 +231,7 @@ private:
 
     // audio thread, sized in activate
     PlayHead playHead;
-    juce::MidiBuffer midi;
+    juce::MidiBuffer midi, missedMidi; // missed: events of blocks the processor didn't get to see
     juce::AudioBuffer<float> scratch;
     std::vector<float*> channels;
     double sampleRate = 0.0;
@@ -241,6 +241,7 @@ private:
     Ring<ShortMidi, 256> pageMidi;      // main -> audio
     std::atomic<bool> anyForHost { false }, anyForPage { false };
     std::atomic<bool> latencyChanged { false }, stateChanged { false }, infoChanged { false }, callbackPending { false };
+    std::atomic<bool> stateChangedByPage { false };
     std::atomic<int> dispatchedMessages { 0 };
     std::atomic<bool> pageOpen { false }; // written on the main thread
 
@@ -486,6 +487,8 @@ bool Plugin::activate (double rate, uint32_t maxFrames)
     scratch.setSize (juce::jmax (1, numChannels), (int) maxFrames);
     channels.assign ((size_t) numChannels, nullptr);
     midi.ensureSize (65536);
+    missedMidi.ensureSize (65536);
+    missedMidi.clear();
 
     if (processor->getLatencySamples() != latency && hostLatency != nullptr)
         hostLatency->changed (host);
@@ -506,6 +509,8 @@ clap_process_status Plugin::process (const clap_process_t& process)
     const auto numFrames = (int) process.frames_count;
     playHead.set (process.transport, sampleRate);
     midi.clear();
+    if (! missedMidi.isEmpty())
+        midi.swapWith (missedMidi);
 
     ShortMidi note;
     while (pageMidi.pop (note))
@@ -533,18 +538,25 @@ clap_process_status Plugin::process (const clap_process_t& process)
 
     juce::AudioBuffer<float> buffer (channels.data(), (int) channels.size(), numFrames);
     {
-        // Held only while the plugin suspends itself or rebuilds on the main thread: silence, never a wait
+        // Held only while the plugin suspends itself or rebuilds on the main thread: silence, never a wait.
+        // The notes reach it in the next block: a lost note off would hang.
         const juce::ScopedTryLock lock (processor->getCallbackLock());
         if (lock.isLocked() && ! processor->isSuspended())
             processor->processBlock (buffer, midi);
         else
+        {
+            for (const auto event : midi)
+                if (missedMidi.data.size() < 32768) // never grows, a paused plugin drops what is too much
+                    missedMidi.addEvent (event.data, event.numBytes, 0);
             buffer.clear();
+        }
     }
 
     if (process.out_events != nullptr)
         writeEvents (*process.out_events);
 
-    if (timerId == CLAP_INVALID_ID && (pageOpen || anyForPage || latencyChanged || stateChanged || infoChanged || juce::webclap::getNumPostedMessages() != dispatchedMessages)
+    if (timerId == CLAP_INVALID_ID && (pageOpen || anyForPage || latencyChanged || stateChanged || stateChangedByPage || infoChanged
+            || (extension != nullptr && extension->needsMainThread (*processor)) || juce::webclap::getNumPostedMessages() != dispatchedMessages)
         && ! callbackPending.exchange (true))
         host->request_callback (host);
 
@@ -666,7 +678,7 @@ void Plugin::audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& 
     if (details.parameterInfoChanged)
         infoChanged = true;
     if (details.nonParameterStateChanged || details.programChanged)
-        stateChanged = true;
+        (currentOrigin == Origin::page ? stateChangedByPage : stateChanged) = true; // the page knows its own edits
 }
 
 void Plugin::runMainThread()
@@ -674,6 +686,8 @@ void Plugin::runMainThread()
     dispatchedMessages = juce::webclap::getNumPostedMessages();
     juce::webclap::dispatchPendingMessages();
     juce::Timer::callPendingTimersSynchronously();
+    if (extension != nullptr)
+        extension->runMainThread (*processor);
 
     if (latencyChanged.exchange (false) && processor->getLatencySamples() != latency)
     {
@@ -684,6 +698,8 @@ void Plugin::runMainThread()
     }
     if (infoChanged.exchange (false) && hostParams != nullptr)
         hostParams->rescan (host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT | CLAP_PARAM_RESCAN_INFO);
+    if (stateChangedByPage.exchange (false) && hostState != nullptr)
+        hostState->mark_dirty (host);
     if (stateChanged.exchange (false))
     {
         if (hostState != nullptr)
