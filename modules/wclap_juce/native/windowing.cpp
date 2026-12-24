@@ -561,6 +561,8 @@ void Displays::findDisplays (const Desktop&)
     d.isMain = true;
     d.totalArea = d.userArea = { jmax (desktop.logicalWidth, desktop.screenWidth),
                                  jmax (desktop.logicalHeight, desktop.screenHeight) };
+    d.logicalBounds = d.userBounds = d.totalArea.toFloat(); // what JUCE itself reads; the two above are deprecated
+    d.physicalBounds = (d.logicalBounds * (float) desktop.pixelRatio).getSmallestIntegerContainer();
     d.safeAreaInsets = BorderSize<int> (0, 0, d.totalArea.getHeight() - desktop.logicalHeight,
                                         d.totalArea.getWidth() - desktop.logicalWidth);
     d.topLeftPhysical = {};
