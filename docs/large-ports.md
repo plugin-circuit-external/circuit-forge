@@ -11,7 +11,7 @@ that size. Read [PORTING.md](../PORTING.md) first. Everything here was seen in t
 | `module.wasm` | 9.5 MB |
 | `ui.wasm` | 21 MB |
 | Factory files in the bundle | 1989 files, 61 MB |
-| Peak memory of the first native load | 0.5 GB (limit: 4 GB) |
+| Peak memory of the first native load | 0.6 GB (limit: 4 GB) |
 
 The load needed no special work: Surge has no huge start-up function. What keeps the module small is what isn't in it:
 
@@ -55,11 +55,14 @@ the two patches equal.
 | Patch, wavetable, oscillator and effect type, everything else | both | the plugin's whole state |
 | Modulation routings, parameter options (tempo sync...), LFO steps, MSEG, formula, effect switches | editor to module | own frames |
 | On-screen keyboard and wheels | editor to module | `ProcessorBridge::sendMidi` |
-| Meters, voice count, tempo, oscilloscope audio | module to editor | own frames, 30 per second at most |
+| Meters, voice count, tempo, oscilloscope audio, what MIDI controllers moved | module to editor | own frames, 30 per second at most |
 
 **Work `process()` did for the editor** has to happen somewhere else, because the second engine never processes. In Surge
 that is loading queued patches, wavetables and effects: `runEngineChores()` in `editor.cpp` does it once per frame. Look
 for every queue that `processBlock` empties.
+
+**And the other way round**: queues the DSP fills and the editor empties. Surge reports parameters moved by a MIDI
+controller that way; the module now reads that queue and sends it.
 
 **Finding what changed.** Most of these edits aren't reported to the host. After the plugin says that something changed,
 `Sync::sendChanges()` compares the patch with what the module has. If only things with their own frame changed, it sends
@@ -108,6 +111,8 @@ ships for platforms without LuaJIT. Look for such a fallback before writing one.
 | Native check: `silent`, though the same module plays in a browser | The engine starts with its effects queued, and the queue was only emptied by `on_main_thread`, which that host never calls | Empty it in `prepareToPlay`. Never depend on `on_main_thread` to become ready |
 | Only WebKit: the editor dies with one function repeated in the stack | Recursion: a list of `shared_ptr`s, one per parameter, freed itself node by node. Chromium and Firefox coped with that depth, WebKit's worker didn't | Free it in a loop (`~ParameterIDCounter`) |
 | Menus don't open (a window of 0 x 0 is created) | A bug of the kit, in every JUCE port: JUCE 8.0.18 reads a display's `logicalBounds` and `userBounds`, the kit filled only the deprecated `totalArea` and `userArea` | Fill all of them (`Displays::findDisplays` in `native/windowing.cpp`) |
+| A learned controller moves the sound but not the editor | The queue between engine and editor was filled in the module and read in the editor's half | Its own frame (`controlled`) |
+| WebKit's screenshot is black, yet the check says `ok` | Playwright's WebKit doesn't capture a canvas painted by a worker (seen with RipplerX too), so the check skips its blank test there | Read the canvas inside the worker: `page.workers()[0].evaluate(...)` with `canvas.convertToBlob()` |
 | A stack trace shows only numbers | Function names are stripped | `--profiling-funcs` on the editor while you look for it, not in the release |
 | Notes got lost during a state load | The wrapper skips a block when it doesn't get the lock, and dropped that block's events | It keeps them for the next block (`missedMidi` in `plugin.cpp`) |
 | Every edit in the editor came back as a state | The module reported the editor's own edits like changes of its own | `stateChangedByPage` in `plugin.cpp` |
@@ -117,3 +122,5 @@ ships for platforms without LuaJIT. Look for such a fallback before writing one.
 `check-port.sh` doesn't notice dead meters, patches that don't load, menus that don't open, or settings that aren't
 parameters and never arrive. Drive the editor yourself: a Playwright script that opens the test host, clicks, plays a
 note and reads the frame log finds these. Run it in WebKit too.
+Compare each result with the plugin's own behaviour before calling it a bug: notes that stop at a patch change, the
+125 % zoom on a large screen and a controller that can't be learned (CC 74) were all Surge's own choices.
