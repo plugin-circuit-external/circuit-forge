@@ -84,6 +84,14 @@ public:
         emit (w);
     }
 
+    /** A short MIDI message for the DSP side: what an editor plays other than through a MidiKeyboardState. */
+    void sendMidi (const MidiMessage& message)
+    {
+        protocol::Writer w (protocol::midi);
+        w.put (message.getRawData(), (size_t) message.getRawDataSize());
+        emit (w);
+    }
+
     static uint32 clapIdFor (const AudioProcessorParameter& parameter) { return webclap::clapIdFor (parameter); }
 
     AudioProcessorParameter* findParameter (uint32 clapId) const
@@ -259,7 +267,7 @@ public:
             stateChanged = false;
         }
 
-        if (std::exchange (stateChanged, false))
+        if (std::exchange (stateChanged, false) && ! (sendStateChange && sendStateChange()))
             sendState (0);
     }
 
@@ -279,6 +287,10 @@ public:
 
     std::function<void (uint32 id, double value)> onRemoteValue;
     std::function<void()> onRemoteState;
+
+    /** Called for a change that isn't a parameter. Return true if port frames carried it, else the whole state goes out:
+        for plugins where loading a state interrupts the sound. */
+    std::function<bool()> sendStateChange;
 
     /** A port frame from the DSP side (its PageExtension). */
     std::function<void (uint8 type, const uint8* payload, size_t size)> onPluginFrame;
@@ -386,13 +398,6 @@ private:
     void audioProcessorParameterChangeGestureEnd (AudioProcessor*, int index) override   { gesture (index, false); }
 
     //==============================================================================
-    void sendMidi (const MidiMessage& message)
-    {
-        protocol::Writer w (protocol::midi);
-        w.put (message.getRawData(), (size_t) message.getRawDataSize());
-        emit (w);
-    }
-
     void handleNoteOn (MidiKeyboardState*, int channel, int note, float velocity) override
     {
         sendMidi (MidiMessage::noteOn (channel, note, velocity));

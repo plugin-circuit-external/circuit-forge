@@ -190,6 +190,23 @@ bool Thread::createNativeThread (Priority)  { return false; }
 void Thread::killThread()                   {} // wasm threads can't be killed: they must watch threadShouldExit()
 
 //==============================================================================
+// No network: JUCE leaves its sockets out of wasm, but plugins with OSC still link them. Every attempt to use one fails.
+DatagramSocket::DatagramSocket (bool, const SocketOptions& optionsIn) : options { optionsIn } {}
+DatagramSocket::~DatagramSocket() {}
+bool DatagramSocket::bindToPort (int)                                       { return false; }
+bool DatagramSocket::bindToPort (int, const String&)                        { return false; }
+int DatagramSocket::getBoundPort() const noexcept                           { return -1; }
+int DatagramSocket::waitUntilReady (bool, int)                              { return -1; }
+int DatagramSocket::read (void*, int, bool)                                 { return -1; }
+int DatagramSocket::read (void*, int, bool, String&, int&)                  { return -1; }
+int DatagramSocket::write (const String&, int, const void*, int)            { return -1; }
+bool DatagramSocket::joinMulticast (const String&)                          { return false; }
+bool DatagramSocket::leaveMulticast (const String&)                         { return false; }
+bool DatagramSocket::setMulticastLoopbackEnabled (bool)                     { return false; }
+bool DatagramSocket::setEnablePortReuse (bool)                              { return false; }
+void DatagramSocket::shutdown()                                             {}
+
+//==============================================================================
 // No mmap: a read-only mapping is a copy of the file's range in memory. Writable mappings fail (address stays
 // null), which callers already handle as "cannot map" (audio format readers fall back to reading the stream).
 

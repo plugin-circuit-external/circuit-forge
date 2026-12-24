@@ -41,7 +41,8 @@ struct PluginInfo
 const PluginInfo& getPluginInfo();
 
 /** What an editor exchanges beside parameters, state and keyboard notes, in frames of the port's own types
-    (protocol::firstPluginType and up). Every call arrives on the main thread, while `process` may be running. */
+    (protocol::firstPluginType and up), and what the plugin has to do on the main thread. Every call but
+    needsMainThread arrives on the main thread, while `process` may be running. */
 struct PageExtension
 {
     using Sender = std::function<void (std::uint8_t type, const void* payload, std::size_t size)>;
@@ -52,6 +53,10 @@ struct PageExtension
     virtual void update (juce::AudioProcessor&, const Sender&) {}
     /** A page said hello: the next update sends everything. */
     virtual void opened() {}
+    /** Every time the main thread gets to run, with or without a page: work the audio thread leaves to it. */
+    virtual void runMainThread (juce::AudioProcessor&) {}
+    /** Audio thread, after every block: true if runMainThread has something to do. */
+    virtual bool needsMainThread (juce::AudioProcessor&) const noexcept { return false; }
 };
 
 /** A port that needs one defines this. The default returns nullptr. */
