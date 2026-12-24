@@ -57,6 +57,11 @@ struct PageExtension
     virtual void runMainThread (juce::AudioProcessor&) {}
     /** Audio thread, after every block: true if runMainThread has something to do. */
     virtual bool needsMainThread (juce::AudioProcessor&) const noexcept { return false; }
+
+    /** Set in receive() when the page's message has changed the state beside parameters. The host hears that there is
+        something to save. ChangeDetails::nonParameterStateChanged also sends the state to the page, which would undo what
+        the user has edited there in the meantime. */
+    bool pageEditedState = false;
 };
 
 /** A port that needs one defines this. The default returns nullptr. */

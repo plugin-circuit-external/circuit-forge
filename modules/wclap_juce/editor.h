@@ -17,7 +17,7 @@
 
 #pragma once
 
-#include <juce_core/juce_core.h>
+#include <juce_graphics/juce_graphics.h>
 
 #include <cstdint>
 #include <vector>
@@ -55,6 +55,18 @@ namespace juce::webclap
 
     /** Dispatches the messages queued now. tick() does this too. */
     int dispatchPendingMessages();
+
+    /** A picture the GPU draws under the windows: juce_opengl's contexts, see native/opengl.cpp. The page shows it
+        wherever the windows above are transparent. */
+    struct GlSurface
+    {
+        virtual ~GlSurface() = default;
+        virtual juce::Rectangle<int> getArea() const = 0; // in the framebuffer, empty while hidden
+        virtual void render() = 0;                        // once per tick, after the windows have painted
+    };
+
+    void addGlSurface (GlSurface&);
+    void removeGlSurface (GlSurface&);
 
     /** The composited desktop, RGBA, getFramebufferWidth() * getFramebufferHeight() pixels. */
     const uint8_t* getFramebuffer();

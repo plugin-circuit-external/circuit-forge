@@ -877,7 +877,12 @@ bool Plugin::receive (const void* data, size_t size)
 
         default:
             if (type >= protocol::firstPluginType && extension != nullptr)
+            {
                 extension->receive (*processor, type, r.p, rest);
+
+                if (std::exchange (extension->pageEditedState, false) && hostState != nullptr)
+                    hostState->mark_dirty (host);
+            }
             break;
     }
 

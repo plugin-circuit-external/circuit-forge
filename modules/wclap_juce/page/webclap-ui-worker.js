@@ -15,6 +15,13 @@ let context = null
 let imageData = null
 let imageDataKey = ""
 let pixelRatio = 1
+
+// GL surfaces: canvases the module's WebGL contexts draw into (native/opengl.cpp). With one, the windows go to a layer
+// of their own, transparent where a surface shows through, and each frame draws the surfaces and then that layer.
+const glSurfaces = new Map() // id: {canvas, x, y, shown}
+let glChanged = false
+let windows = null // the layer's 2D context
+
 const scrollLatchMs = 300
 let scrollLatchUntil = 0 // page time (Event.timeStamp) until which wheel events scroll the host
 
@@ -36,6 +43,20 @@ function framebufferImage() {
     return imageData
 }
 
+// Where the windows' pixels go: the canvas itself until a GL surface exists
+function windowsTarget(image) {
+    if (glSurfaces.size > 0 && !windows) {
+        windows = new OffscreenCanvas(canvas.width, canvas.height).getContext("2d")
+        windows.putImageData(image, 0, 0)
+    }
+    if (windows && (windows.canvas.width !== canvas.width || windows.canvas.height !== canvas.height)) {
+        windows.canvas.width = canvas.width
+        windows.canvas.height = canvas.height
+        windows.putImageData(image, 0, 0)
+    }
+    return windows || context
+}
+
 function frame(time) {
     const start = performance.now()
     const count = module._wclap_ui_frame(time)
@@ -43,14 +64,25 @@ function frame(time) {
     let pixels = 0
     if (count > 0) {
         const image = framebufferImage()
+        const target = windowsTarget(image)
         const rects = module._wclap_ui_dirty_rects() >> 2
         for (let i = 0; i < count; i++) {
             const x = module.HEAP32[rects + i * 4], y = module.HEAP32[rects + i * 4 + 1]
             const w = module.HEAP32[rects + i * 4 + 2], h = module.HEAP32[rects + i * 4 + 3]
-            context.putImageData(image, 0, 0, x, y, w, h)
+            target.putImageData(image, 0, 0, x, y, w, h)
             pixels += w * h
         }
     }
+    if (windows && (count > 0 || glChanged)) {
+        for (const {canvas: picture, x, y, shown} of glSurfaces.values()) {
+            if (!shown) continue
+            context.fillStyle = "rgb(24, 24, 24)" // the desktop's, for a picture with transparent pixels
+            context.fillRect(x, y, picture.width, picture.height)
+            context.drawImage(picture, x, y)
+        }
+        context.drawImage(windows.canvas, 0, 0)
+    }
+    glChanged = false
     const end = performance.now()
     post({type: "frameDone", stats: {tickMs: ticked - start, blitMs: end - ticked, rects: count, pixels}})
 }
@@ -201,7 +233,12 @@ async function init(message) {
         requestSize: (width, height) => post({type: "requestSize", width, height}),
         copyText: text => post({type: "copyText", text}),
         textInput: (active, x, y) => post({type: "textInput", active, x, y}),
-        toPage: text => post({type: "toPage", text})
+        toPage: text => post({type: "toPage", text}),
+        pickFiles: (accept, multiple, folder) => post({type: "pickFiles", accept, multiple, folder}),
+        download: (name, bytes) => post({type: "download", name, bytes}, [bytes.buffer]),
+        addGlSurface: (id, surface) => glSurfaces.set(id, {canvas: surface, x: 0, y: 0, shown: false}),
+        removeGlSurface: id => { glSurfaces.delete(id); glChanged = true },
+        presentGlSurface: (id, x, y) => { Object.assign(glSurfaces.get(id), {x, y, shown: true}); glChanged = true }
     }
     const factory = self[message.factory]
     const manifest = message.files ? await fetchManifest(message.files) : null
@@ -269,6 +306,18 @@ self.onmessage = event => {
                 module && module._wclap_ui_set_desktop(m.width, m.height, m.pixelRatio)
                 break
             case "receive": module && receive(new Uint8Array(m.bytes)); break
+            case "pickedFiles":
+                if (module) {
+                    const paths = m.files.map(({path, bytes}) => {
+                        const target = "/picked/" + path
+                        module.FS.mkdirTree(target.slice(0, target.lastIndexOf("/")))
+                        module.FS.writeFile(target, new Uint8Array(bytes))
+                        return target
+                    })
+                    const folder = m.folder && m.files.length > 0 ? "/picked/" + m.files[0].path.split("/")[0] : null
+                    withString(folder || paths.join("\n"), ptr => module._webclap_files_picked(ptr))
+                }
+                break
             case "pageInput":
                 if (module && module._wclap_ui_page_input) {
                     const bytes = m.bytes instanceof Uint8Array ? m.bytes : new Uint8Array(m.bytes)

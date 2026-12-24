@@ -142,7 +142,7 @@ index 9ba3985..1fb6bf4 100644
              // We only use this helper if we're on an old macos/ios platform that might
              // still respect legacy pthread priorities for SCHED_OTHER.
 diff --git a/modules/juce_core/native/juce_SystemStats_wasm.cpp b/modules/juce_core/native/juce_SystemStats_wasm.cpp
-index 2ab1d7f..5c4494a 100644
+index 2ab1d7f..fa69e09 100644
 --- a/modules/juce_core/native/juce_SystemStats_wasm.cpp
 +++ b/modules/juce_core/native/juce_SystemStats_wasm.cpp
 @@ -35,6 +35,17 @@
@@ -163,12 +163,13 @@ index 2ab1d7f..5c4494a 100644
  void Logger::outputDebugString (const String& text)
  {
      std::cerr << text << std::endl;
-@@ -68,12 +79,12 @@ void CPUInformation::initialise() noexcept
+@@ -68,12 +79,13 @@ void CPUInformation::initialise() noexcept
  //==============================================================================
  uint32 juce_millisecondsSinceStartup() noexcept
  {
 -    return static_cast<uint32> (emscripten_get_now());
-+    return static_cast<uint32> (wasmMillisecondsNow());
++    // Through int64, which wraps: a monotonic clock may count from 1970, and a double beyond uint32 stays at the maximum
++    return static_cast<uint32> (static_cast<int64> (wasmMillisecondsNow()));
  }
  
  int64 Time::getHighResolutionTicks() noexcept
@@ -178,7 +179,7 @@ index 2ab1d7f..5c4494a 100644
  }
  
  int64 Time::getHighResolutionTicksPerSecond() noexcept
-@@ -83,7 +94,7 @@ int64 Time::getHighResolutionTicksPerSecond() noexcept
+@@ -83,7 +95,7 @@ int64 Time::getHighResolutionTicksPerSecond() noexcept
  
  double Time::getMillisecondCounterHiRes() noexcept
  {

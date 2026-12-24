@@ -88,6 +88,13 @@ public:
     RectangleList<int> invalidRegion;
     std::vector<webclap::DirtyRect> dirtyRects;
 
+    std::vector<webclap::GlSurface*> glSurfaces;
+    std::vector<Rectangle<int>> glAreas; // of the last frame, one per surface
+
+    void updateGlAreas();
+    void fillBackground (Rectangle<int> area);
+    void unpremultiply (Rectangle<int> area);
+
     void invalidate (Rectangle<int> physicalArea)
     {
         invalidRegion.add (physicalArea.getIntersection ({ framebufferWidth, framebufferHeight }));
@@ -451,6 +458,57 @@ void WasmDesktop::removePeer (WasmComponentPeer* peer)
         mainPeer = nullptr;
 }
 
+/** Where no window covers the desktop: a grey, or nothing over the picture of a GL surface. */
+void WasmDesktop::fillBackground (Rectangle<int> area)
+{
+    const auto fill = [this] (Rectangle<int> r, std::array<uint8, 4> colour)
+    {
+        for (int y = r.getY(); y < r.getBottom(); ++y)
+        {
+            auto* dst = framebuffer.data() + ((size_t) y * (size_t) framebufferWidth + (size_t) r.getX()) * 4;
+
+            for (int x = 0; x < r.getWidth(); ++x, dst += 4)
+                std::memcpy (dst, colour.data(), colour.size());
+        }
+    };
+
+    fill (area, { 24, 24, 24, 255 });
+
+    for (const auto& gl : glAreas)
+        fill (gl.getIntersection (area), { 0, 0, 0, 0 });
+}
+
+/** The page takes straight alpha (ImageData). Only windows over a GL surface have any. */
+void WasmDesktop::unpremultiply (Rectangle<int> area)
+{
+    for (int y = area.getY(); y < area.getBottom(); ++y)
+    {
+        auto* p = framebuffer.data() + ((size_t) y * (size_t) framebufferWidth + (size_t) area.getX()) * 4;
+
+        for (int x = 0; x < area.getWidth(); ++x, p += 4)
+            if (const uint32 a = p[3]; a != 0 && a != 255)
+                for (int c = 0; c < 3; ++c)
+                    p[c] = (uint8) jmin<uint32> (255, (p[c] * 255u + a / 2) / a);
+    }
+}
+
+void WasmDesktop::updateGlAreas()
+{
+    std::vector<Rectangle<int>> areas;
+
+    for (const auto* surface : glSurfaces)
+        areas.push_back (surface->getArea().getIntersection ({ framebufferWidth, framebufferHeight }));
+
+    if (areas == glAreas)
+        return;
+
+    for (const auto& list : { glAreas, areas })
+        for (const auto& area : list)
+            invalidate (area);
+
+    glAreas = std::move (areas);
+}
+
 void WasmDesktop::compose()
 {
     dirtyRects.clear();
@@ -466,16 +524,7 @@ void WasmDesktop::compose()
 
     for (const auto& area : invalidRegion)
     {
-        // Background where no window covers the desktop.
-        for (int y = area.getY(); y < area.getBottom(); ++y)
-        {
-            auto* dst = framebuffer.data() + ((size_t) y * (size_t) framebufferWidth + (size_t) area.getX()) * 4;
-
-            for (int x = 0; x < area.getWidth(); ++x, dst += 4)
-            {
-                dst[0] = 24; dst[1] = 24; dst[2] = 24; dst[3] = 255;
-            }
-        }
+        fillBackground (area);
 
         for (auto* peer : peers)
         {
@@ -500,7 +549,7 @@ void WasmDesktop::compose()
 
                 for (int x = 0; x < clip.getWidth(); ++x, ++s, d += 4)
                 {
-                    // Source pixels are premultiplied ARGB, the framebuffer is opaque RGBA.
+                    // Source pixels are premultiplied ARGB, the framebuffer is RGBA: opaque, but for GL surfaces.
                     uint32 a = s->getAlpha(), r = s->getRed(), g = s->getGreen(), b = s->getBlue();
 
                     if (peerAlpha < 256)
@@ -511,7 +560,7 @@ void WasmDesktop::compose()
 
                     if (a == 255)
                     {
-                        d[0] = (uint8) r; d[1] = (uint8) g; d[2] = (uint8) b;
+                        d[0] = (uint8) r; d[1] = (uint8) g; d[2] = (uint8) b; d[3] = 255;
                     }
                     else if (a != 0)
                     {
@@ -519,10 +568,14 @@ void WasmDesktop::compose()
                         d[0] = (uint8) (r + (d[0] * inv + 127) / 255);
                         d[1] = (uint8) (g + (d[1] * inv + 127) / 255);
                         d[2] = (uint8) (b + (d[2] * inv + 127) / 255);
+                        d[3] = (uint8) (a + (d[3] * inv + 127) / 255);
                     }
                 }
             }
         }
+
+        for (const auto& gl : glAreas)
+            unpremultiply (gl.getIntersection (area));
 
         dirtyRects.push_back ({ area.getX(), area.getY(), area.getWidth(), area.getHeight() });
     }
@@ -567,6 +620,8 @@ void Displays::findDisplays (const Desktop&)
                                         d.totalArea.getWidth() - desktop.logicalWidth);
     d.topLeftPhysical = {};
     d.scale = desktop.pixelRatio;
+    d.logicalBounds = d.userBounds = d.totalArea.toFloat();
+    d.physicalBounds = (d.logicalBounds * d.scale).toNearestInt();
     d.dpi = 96.0 * desktop.pixelRatio;
     d.verticalFrequencyHz = 60.0;
     displays.add (d);
@@ -802,12 +857,19 @@ std::unique_ptr<ScopedMessageBoxInterface> ScopedMessageBoxInterface::create (co
 }
 } // namespace detail
 
+#if defined (__EMSCRIPTEN__)
+} // namespace juce
+#include "file_dialogs.cpp"
+namespace juce
+{
+#else
 bool FileChooser::isPlatformDialogAvailable() { return false; }
 
 std::shared_ptr<FileChooser::Pimpl> FileChooser::showPlatformDialog (FileChooser&, int, FilePreviewComponent*)
 {
     return {};
 }
+#endif
 
 //==============================================================================
 namespace webclap
@@ -868,8 +930,21 @@ namespace webclap
             if (std::find (desktop.peers.begin(), desktop.peers.end(), peer) != desktop.peers.end())
                 peer->performAnyPendingRepaintsNow();
 
+        desktop.updateGlAreas();
+
+        for (auto* surface : std::vector<GlSurface*> (desktop.glSurfaces))
+            if (std::find (desktop.glSurfaces.begin(), desktop.glSurfaces.end(), surface) != desktop.glSurfaces.end())
+                surface->render();
+
         desktop.compose();
         return ! desktop.dirtyRects.empty();
+    }
+
+    void addGlSurface (GlSurface& surface)            { WasmDesktop::get().glSurfaces.push_back (&surface); }
+    void removeGlSurface (GlSurface& surface)
+    {
+        auto& all = WasmDesktop::get().glSurfaces;
+        all.erase (std::remove (all.begin(), all.end(), &surface), all.end());
     }
 
     const uint8_t* getFramebuffer()                   { return WasmDesktop::get().framebuffer.data(); }

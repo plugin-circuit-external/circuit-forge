@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>gl-check</title>
+<style>body { margin: 0; background: #fff } canvas { display: block; outline: none }</style>
+<canvas id="editor" width="16" height="16"></canvas>
+<script src="webclap-ui.js"></script>
+<script>
+    startWebclapUI({
+        canvas: document.getElementById("editor"), moduleUrl: "ui.js", factory: "createWebclapUI",
+        onReady: () => { window.ready = true }, onStats: stats => { window.stats = stats },
+        onError: message => { window.failed = message }
+    })
+</script>
+</html>
