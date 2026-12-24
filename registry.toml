@@ -1,7 +1,8 @@
 # Which plugins to port, in this order. Only a person adds entries. Never take a repository from a search: GitHub is full
 # of fake ones named after commercial plugins (seen 2026-12-24: hundreds, mostly tagged Rust, with near-identical stars).
 #
-# wave:   trial = supervised first run; 1 = JUCE with CMake; 2 = older JUCE, or something unusual; 3 = needs a new kit
+# wave:   trial = supervised first run; gl = needs the kit's OpenGL support (not in the kit yet), next once it is;
+#         1 = JUCE with CMake; 2 = older JUCE, or something unusual; 3 = needs a new kit
 #         (DPF, iPlug, VST3 SDK, Rust); 4 = very hard. Within a wave the most starred first.
 # status: candidate, porting, passed, blocked (reason in note).
 # risks:  words found in the plugin's own sources on 2026-12-24, not proof: "url" can be a mere link in the editor.
@@ -92,6 +93,182 @@ release = "v1.4.1"
 commit = "11f2de0250"
 kloc = 3.2
 note = "small, no risks found"
+
+[[plugin]]
+name = "Dragonfly Reverb"
+upstream = "https://github.com/michaelwillis/dragonfly-reverb"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "gl"
+status = "candidate"
+stars = 1195
+release = "3.2.10"
+commit = "faf0322e8d"
+kloc = 28.6
+risks = ["inline-asm", "threads", "x86-simd", "opengl"]
+note = "editor on DPF's OpenGL window; 4 plugins; good first DPF port"
+
+[[plugin]]
+name = "master_me"
+upstream = "https://github.com/trummerschlunk/master_me"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "gl"
+status = "candidate"
+stars = 774
+release = "1.3.1"
+commit = "ea93d78a2b"
+kloc = 50.8
+risks = ["x86-simd", "opengl"]
+note = "editor on DPF's OpenGL window; Faust"
+
+[[plugin]]
+name = "ZamAudio plugins"
+upstream = "https://github.com/zamaudio/zam-plugins"
+license = "GPL-2.0-or-later"
+framework = "dpf"
+type = "effect"
+wave = "gl"
+status = "candidate"
+stars = 331
+release = "4.5"
+commit = "989716bb42"
+kloc = 102.5
+risks = ["x86-simd", "opengl"]
+note = "editor on DPF's OpenGL window; about 23 plugins, GPL-2.0-or-later"
+
+[[plugin]]
+name = "Wolf Shaper"
+upstream = "https://github.com/wolf-plugins/wolf-shaper"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "gl"
+status = "candidate"
+stars = 267
+release = "v1.0.2"
+commit = "d38cc33d48"
+kloc = 8.6
+risks = ["opengl"]
+note = "editor on DPF's OpenGL window"
+
+[[plugin]]
+name = "Ninjas 2"
+upstream = "https://github.com/clearly-broken-software/ninjas2"
+license = "GPL-3.0"
+framework = "dpf"
+type = "instrument"
+wave = "gl"
+status = "candidate"
+stars = 188
+release = "v0.2.0"
+commit = "2a1fe3fe20"
+kloc = 50.6
+risks = ["x86-simd", "inline-asm", "opengl"]
+note = "editor on DPF's OpenGL window; archived upstream; samples are files"
+
+[[plugin]]
+name = "Wolf Spectrum"
+upstream = "https://github.com/wolf-plugins/wolf-spectrum"
+license = "GPL-3.0"
+framework = "dpf"
+type = "analyzer"
+wave = "gl"
+status = "candidate"
+stars = 157
+release = "v1.0.0"
+commit = "06fde79026"
+kloc = 2.9
+risks = ["opengl"]
+note = "editor on DPF's OpenGL window"
+
+[[plugin]]
+name = "Nekobi"
+upstream = "https://github.com/DISTRHO/Nekobi"
+license = "GPL-2.0-or-later"
+framework = "dpf"
+type = "instrument"
+wave = "gl"
+status = "candidate"
+stars = 67
+commit = "276f0c469a"
+kloc = 11.2
+note = "editor on DPF's OpenGL window; GPL-2.0-or-later"
+risks = ["opengl"]
+
+[[plugin]]
+name = "Spectacle"
+upstream = "https://github.com/jpcima/spectacle"
+license = "ISC"
+framework = "dpf"
+type = "analyzer"
+wave = "gl"
+status = "candidate"
+stars = 64
+release = "v2.0"
+commit = "540d98ac38"
+kloc = 5.5
+risks = ["threads", "opengl"]
+note = "editor on DPF's OpenGL window"
+
+[[plugin]]
+name = "MVerb"
+upstream = "https://github.com/DISTRHO/MVerb"
+license = "GPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "gl"
+status = "candidate"
+stars = 62
+commit = "5ae9f57164"
+kloc = 1.6
+risks = ["opengl"]
+note = "editor on DPF's OpenGL window"
+
+[[plugin]]
+name = "DISTRHO Mini Series"
+upstream = "https://github.com/DISTRHO/Mini-Series"
+license = "LGPL-3.0"
+framework = "dpf"
+type = "effect"
+wave = "gl"
+status = "candidate"
+stars = 35
+commit = "b290b09bb5"
+kloc = 7.8
+note = "editor on DPF's OpenGL window; 3 plugins"
+risks = ["opengl"]
+
+[[plugin]]
+name = "Helm"
+upstream = "https://github.com/mtytel/helm"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "gl"
+status = "candidate"
+stars = 2506
+commit = "abdedd527e"
+kloc = 37.7
+risks = ["threads", "opengl", "url"]
+note = "the editor draws with JUCE OpenGL and shaders; archived upstream"
+
+[[plugin]]
+name = "Vaporizer2"
+upstream = "https://github.com/VASTDynamics/Vaporizer2"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "instrument"
+wave = "gl"
+status = "candidate"
+stars = 619
+release = "v3.5.0"
+commit = "1c56c4be30"
+kloc = 121.5
+risks = ["inline-asm", "url", "threads", "opengl", "x86-simd"]
+note = "oscilloscopes draw with JUCE OpenGL and shaders"
 
 [[plugin]]
 name = "ZL Equalizer"
@@ -645,6 +822,7 @@ release = "Nightly"
 commit = "df7d3395bc"
 kloc = 66.8
 risks = ["opengl"]
+note = "OpenGL only speeds up normal drawing: leave the context out"
 
 [[plugin]]
 name = "ChowCentaur"
@@ -672,7 +850,7 @@ stars = 378
 commit = "c4b1b611c8"
 kloc = 1.6
 risks = ["url", "opengl", "threads"]
-note = "editor draws with OpenGL, probably optional"
+note = "OpenGL only speeds up normal drawing: leave the context out"
 
 [[plugin]]
 name = "JC303"
@@ -815,7 +993,7 @@ release = "v1.0.2"
 commit = "2d43f68478"
 kloc = 3.3
 risks = ["opengl"]
-note = "OpenGL editor, large images"
+note = "OpenGL only speeds up normal drawing: leave the context out; large images"
 
 [[plugin]]
 name = "ChowMultiTool"
@@ -1071,21 +1249,6 @@ risks = ["x86-simd"]
 note = "iPlug2; models are files the user picks"
 
 [[plugin]]
-name = "Dragonfly Reverb"
-upstream = "https://github.com/michaelwillis/dragonfly-reverb"
-license = "GPL-3.0"
-framework = "dpf"
-type = "effect"
-wave = "3"
-status = "candidate"
-stars = 1195
-release = "3.2.10"
-commit = "faf0322e8d"
-kloc = 28.6
-risks = ["inline-asm", "threads", "x86-simd"]
-note = "4 plugins; good first DPF port"
-
-[[plugin]]
 name = "OctaSine"
 upstream = "https://github.com/greatest-ape/OctaSine"
 license = "AGPL-3.0"
@@ -1100,21 +1263,6 @@ kloc = 20.5
 note = "Rust"
 
 [[plugin]]
-name = "master_me"
-upstream = "https://github.com/trummerschlunk/master_me"
-license = "GPL-3.0"
-framework = "dpf"
-type = "effect"
-wave = "3"
-status = "candidate"
-stars = 774
-release = "1.3.1"
-commit = "ea93d78a2b"
-kloc = 50.8
-risks = ["x86-simd"]
-note = "Faust"
-
-[[plugin]]
 name = "Uhhyou plugins"
 upstream = "https://github.com/ryukau/VSTPlugins"
 license = "GPL-3.0"
@@ -1127,62 +1275,6 @@ release = "UhhyouPlugins0.71.0"
 commit = "1de53ed65b"
 kloc = 102.3
 note = "dozens of plugins, VSTGUI editor"
-
-[[plugin]]
-name = "ZamAudio plugins"
-upstream = "https://github.com/zamaudio/zam-plugins"
-license = "GPL-2.0-or-later"
-framework = "dpf"
-type = "effect"
-wave = "3"
-status = "candidate"
-stars = 331
-release = "4.5"
-commit = "989716bb42"
-kloc = 102.5
-risks = ["x86-simd", "opengl"]
-note = "about 23 plugins, GPL-2.0-or-later"
-
-[[plugin]]
-name = "Wolf Shaper"
-upstream = "https://github.com/wolf-plugins/wolf-shaper"
-license = "GPL-3.0"
-framework = "dpf"
-type = "effect"
-wave = "3"
-status = "candidate"
-stars = 267
-release = "v1.0.2"
-commit = "d38cc33d48"
-kloc = 8.6
-
-[[plugin]]
-name = "Ninjas 2"
-upstream = "https://github.com/clearly-broken-software/ninjas2"
-license = "GPL-3.0"
-framework = "dpf"
-type = "instrument"
-wave = "3"
-status = "candidate"
-stars = 188
-release = "v0.2.0"
-commit = "2a1fe3fe20"
-kloc = 50.6
-risks = ["x86-simd", "inline-asm"]
-note = "archived upstream; samples are files"
-
-[[plugin]]
-name = "Wolf Spectrum"
-upstream = "https://github.com/wolf-plugins/wolf-spectrum"
-license = "GPL-3.0"
-framework = "dpf"
-type = "analyzer"
-wave = "3"
-status = "candidate"
-stars = 157
-release = "v1.0.0"
-commit = "06fde79026"
-kloc = 2.9
 
 [[plugin]]
 name = "Actuate"
@@ -1254,19 +1346,6 @@ commit = "7050cb1516"
 kloc = 16.0
 
 [[plugin]]
-name = "Nekobi"
-upstream = "https://github.com/DISTRHO/Nekobi"
-license = "GPL-2.0-or-later"
-framework = "dpf"
-type = "instrument"
-wave = "3"
-status = "candidate"
-stars = 67
-commit = "276f0c469a"
-kloc = 11.2
-note = "GPL-2.0-or-later"
-
-[[plugin]]
 name = "Homecorrupter"
 upstream = "https://github.com/igorski/homecorrupter"
 license = "MIT"
@@ -1279,32 +1358,6 @@ release = "1.2.0"
 commit = "83503c6d4f"
 kloc = 3.8
 note = "VSTGUI editor"
-
-[[plugin]]
-name = "Spectacle"
-upstream = "https://github.com/jpcima/spectacle"
-license = "ISC"
-framework = "dpf"
-type = "analyzer"
-wave = "3"
-status = "candidate"
-stars = 64
-release = "v2.0"
-commit = "540d98ac38"
-kloc = 5.5
-risks = ["threads"]
-
-[[plugin]]
-name = "MVerb"
-upstream = "https://github.com/DISTRHO/MVerb"
-license = "GPL-3.0"
-framework = "dpf"
-type = "effect"
-wave = "3"
-status = "candidate"
-stars = 62
-commit = "5ae9f57164"
-kloc = 1.6
 
 [[plugin]]
 name = "Transformant"
@@ -1375,19 +1428,6 @@ release = "1.0.0"
 commit = "583d9a6297"
 kloc = 5.1
 note = "VSTGUI editor"
-
-[[plugin]]
-name = "DISTRHO Mini Series"
-upstream = "https://github.com/DISTRHO/Mini-Series"
-license = "LGPL-3.0"
-framework = "dpf"
-type = "effect"
-wave = "3"
-status = "candidate"
-stars = 35
-commit = "b290b09bb5"
-kloc = 7.8
-note = "3 plugins"
 
 [[plugin]]
 name = "Flutterbird"
@@ -1517,20 +1557,6 @@ risks = ["opengl", "x86-simd", "inline-asm"]
 note = "VCV Rack in a plugin, OpenGL editor"
 
 [[plugin]]
-name = "Helm"
-upstream = "https://github.com/mtytel/helm"
-license = "GPL-3.0"
-framework = "juce-cmake"
-type = "instrument"
-wave = "4"
-status = "candidate"
-stars = 2506
-commit = "abdedd527e"
-kloc = 37.7
-risks = ["threads", "opengl", "url"]
-note = "OpenGL editor, archived upstream"
-
-[[plugin]]
 name = "Vital (needs another name)"
 upstream = "https://github.com/mtytel/vital"
 license = "GPL-3.0"
@@ -1573,20 +1599,6 @@ commit = "e2d0cfd73f"
 kloc = 109.6
 risks = ["opengl", "child-process", "threads", "url"]
 note = "OpenGL; read its TRADEMARKS.md first: names and logos are not under the GPL"
-
-[[plugin]]
-name = "Vaporizer2"
-upstream = "https://github.com/VASTDynamics/Vaporizer2"
-license = "GPL-3.0"
-framework = "juce-cmake"
-type = "instrument"
-wave = "4"
-status = "candidate"
-stars = 619
-release = "v3.5.0"
-commit = "1c56c4be30"
-kloc = 121.5
-risks = ["inline-asm", "url", "threads", "opengl", "x86-simd"]
 
 [[plugin]]
 name = "Shortcircuit XT"
