@@ -163,11 +163,13 @@ DGL's `OpenGL3.cpp` for OpenGL ES 2, so the page needs WebGL 1. `UI gles3` selec
 
 ## What had to change in DPF
 
-`patches/dpf-461ea6d-gles.patch`. Lines are those of the unchanged file.
+`patches/dpf-<commit>-gles.patch`. Lines are those of the unchanged file in DPF `461ea6d`.
 
 | Where | Problem | Change |
 | --- | --- | --- |
-| `dgl/src/NanoVG.cpp:1165` | NanoVG ends with `glUseProgram(0)` (`nanovg_gl.h:1398`), and image widgets in a NanoVG window then draw without a shader | binds DGL's program again |
+| `dgl/src/NanoVG.cpp`, `endFrame` | NanoVG ends with `glUseProgram(0)` (`nanovg_gl.h:1398`), and images and rectangles after it draw without a shader | puts back the program that was bound before |
+| `dgl/src/OpenGL.cpp`, `loadFromMemory` | BGR images are converted once for each address, so new contents in the same memory never showed (Dragonfly's spectrogram) | converts again after each `loadFromMemory` |
+| `dgl/src/Window.cpp`, `setGeometryConstraints` | with automatic scaling the window was enlarged twice at 200 % | only the drawing's scale factor is set |
 | `dgl/src/OpenGL3.cpp:460` and `:711` | GLES has no `CLAMP_TO_BORDER`, so nothing was set. WebGL 1 shows a texture whose sides aren't powers of two only with `CLAMP_TO_EDGE` | sets `CLAMP_TO_EDGE` |
 | `dgl/src/OpenGL3.cpp:755` | rotation of `ImageKnob` was a `TODO` in the OpenGL 3 variant | computes the turned corners as the OpenGL 2 variant does |
 | `dgl/src/OpenGL3.cpp:793` | a knob switched blending off for everything after it | removed |
@@ -199,6 +201,7 @@ Then apply one by hand to a copy and save the result as `patches/dpf-<commit>-gl
 | --- | --- | --- |
 | "has a ui/ folder, but the module offers no editor" | `DistrhoPluginChecks.h:225` sets `DISTRHO_PLUGIN_HAS_UI` to 0 when `HAVE_DGL` is missing, as in the module's build | `plugin.cpp` keeps the plugin's own value as `WCLAP_DPF_HAS_PAGE` |
 | Image knobs invisible, everything else is there | three causes: no shader program after NanoVG, repeating textures of odd sizes, blending off | the patch |
+| "drawing failed: ... INVALID_OPERATION" in the check | a call WebGL refused: what it should have drawn is missing | compare the screenshot with the original's; open the page in Chromium, whose console names the call |
 | Knobs don't turn | the `TODO` in `OpenGL3.cpp` | the patch |
 | Wheel does nothing, or acts in the top left corner | `canvasX/Y` are 0 | the patch |
 | UI half as large on a high-DPI screen | it ignores `getScaleFactor()` | `highDpi: false`, or the third argument of `UI()` |

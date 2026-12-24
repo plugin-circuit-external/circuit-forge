@@ -1,23 +1,42 @@
 diff --git a/dgl/src/NanoVG.cpp b/dgl/src/NanoVG.cpp
-index 6203ebb..91dcd8e 100644
 --- a/dgl/src/NanoVG.cpp
 +++ b/dgl/src/NanoVG.cpp
-@@ -1168,6 +1168,10 @@ inline void NanoBaseWidget<TopLevelWidget>::onDisplay()
-     onNanoDisplay();
-     displayChildren();
-     NanoVG::endFrame();
+@@ -407,8 +407,18 @@
+     glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrc);
+     glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDst);
+ 
 +   #ifdef DGL_USE_OPENGL3
-+    // NanoVG leaves without a program, the sub-widgets come next
-+    glUseProgram(reinterpret_cast<const OpenGL3GraphicsContext&>(getGraphicsContext()).program);
++    // NanoVG leaves without a program, but images, rectangles and sub-widgets may come next
++    GLint program = 0;
++    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
 +   #endif
++
+     if (fContext != nullptr)
+         nvgEndFrame(fContext);
++
++   #ifdef DGL_USE_OPENGL3
++    glUseProgram(static_cast<GLuint>(program));
++   #endif
+ 
+     // Restore blend state
+     if (blendEnabled)
+diff --git a/dgl/src/OpenGL.cpp b/dgl/src/OpenGL.cpp
+--- a/dgl/src/OpenGL.cpp
++++ b/dgl/src/OpenGL.cpp
+@@ -105,6 +105,9 @@
+         DISTRHO_SAFE_ASSERT(textureId != 0);
+     }
+     setupCalled = false;
++   #ifdef DGL_USE_GLES
++    rawDataLast = nullptr; // the same memory can have new contents
++   #endif
+     ImageBase::loadFromMemory(rdata, s, fmt);
  }
  
- template class NanoBaseWidget<TopLevelWidget>;
 diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
-index 69b970e..84d87a3 100644
 --- a/dgl/src/OpenGL3.cpp
 +++ b/dgl/src/OpenGL3.cpp
-@@ -465,6 +465,10 @@ static void setupOpenGLImage(const OpenGLImage& image, GLuint textureId)
+@@ -465,6 +465,10 @@
  
      static const float trans[] = { 0.0f, 0.0f, 0.0f, 0.0f };
      glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, trans);
@@ -28,7 +47,7 @@ index 69b970e..84d87a3 100644
     #endif
  
      glPixelStorei(GL_PACK_ALIGNMENT, 1);
-@@ -714,6 +718,9 @@ void ImageBaseKnob<OpenGLImage>::onDisplay()
+@@ -714,6 +718,9 @@
  
          static const float trans[] = { 0.0f, 0.0f, 0.0f, 0.0f };
          glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, trans);
@@ -38,12 +57,22 @@ index 69b970e..84d87a3 100644
         #endif
  
          glPixelStorei(GL_PACK_ALIGNMENT, 1);
-@@ -748,26 +755,19 @@ void ImageBaseKnob<OpenGLImage>::onDisplay()
+@@ -748,26 +755,19 @@
          pData->isReady = true;
      }
  
 -    GLfloat x, y, w, h;
--
++    // corners in pixels, clockwise around the middle as in the OpenGL2 variant
++    const double w2 = getWidth() / 2.0, h2 = getHeight() / 2.0;
++    const double angle = pData->rotationAngle != 0 ? normValue * pData->rotationAngle * M_PI / 180.0 : 0.0;
++    const double c = std::cos(angle), sn = std::sin(angle);
++    const auto px = [&](const double x, const double y) {
++        return static_cast<GLfloat>((w2 + x * c - y * sn) / gl3context.width * 2 - 1);
++    };
++    const auto py = [&](const double x, const double y) {
++        return static_cast<GLfloat>((h2 + x * sn + y * c) / gl3context.height * -2 + 1);
++    };
+ 
 -    if (pData->rotationAngle != 0)
 -    {
 -        // TODO
@@ -59,24 +88,14 @@ index 69b970e..84d87a3 100644
 -        w = (static_cast<double>(getWidth()) / gl3context.width) * 2;
 -        h = (static_cast<double>(getHeight()) / gl3context.height) * -2;
 -    }
-+    // corners in pixels, clockwise around the middle as in the OpenGL2 variant
-+    const double w2 = getWidth() / 2.0, h2 = getHeight() / 2.0;
-+    const double angle = pData->rotationAngle != 0 ? normValue * pData->rotationAngle * M_PI / 180.0 : 0.0;
-+    const double c = std::cos(angle), sn = std::sin(angle);
-+    const auto px = [&](const double x, const double y) {
-+        return static_cast<GLfloat>((w2 + x * c - y * sn) / gl3context.width * 2 - 1);
-+    };
-+    const auto py = [&](const double x, const double y) {
-+        return static_cast<GLfloat>((h2 + x * sn + y * c) / gl3context.height * -2 + 1);
-+    };
- 
+-
      const GLfloat vertices[] = {
 -        x, y, x, y + h, x + w, y + h, x + w, y,
 +        px(-w2, -h2), py(-w2, -h2), px(-w2, h2), py(-w2, h2), px(w2, h2), py(w2, h2), px(w2, -h2), py(w2, -h2),
          0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, 0.f,
      };
      glBindBuffer(GL_ARRAY_BUFFER, gl3context.buffers[0]);
-@@ -789,8 +789,6 @@ void ImageBaseKnob<OpenGLImage>::onDisplay()
+@@ -789,8 +789,6 @@
      glUniform1i(gl3context.usingTexture, 0);
      glBindBuffer(GL_ARRAY_BUFFER, 0);
      glBindTexture(GL_TEXTURE_2D, 0);
@@ -85,7 +104,7 @@ index 69b970e..84d87a3 100644
  }
  
  template class ImageBaseKnob<OpenGLImage>;
-@@ -984,9 +982,11 @@ void Window::PrivateData::startContext()
+@@ -984,9 +982,11 @@
      OpenGL3GraphicsContext& gl3context = reinterpret_cast<OpenGL3GraphicsContext&>(graphicsContext);
      const PuglArea size = puglGetSizeHint(view, PUGL_CURRENT_SIZE);
  
@@ -99,11 +118,29 @@ index 69b970e..84d87a3 100644
  
      glViewport(0, 0, static_cast<GLsizei>(size.width), static_cast<GLsizei>(size.height));
  }
+diff --git a/dgl/src/Window.cpp b/dgl/src/Window.cpp
+--- a/dgl/src/Window.cpp
++++ b/dgl/src/Window.cpp
+@@ -579,13 +579,9 @@
+ 
+     puglSetGeometryConstraints(pData->view, minimumWidth, minimumHeight, keepAspectRatio);
+ 
++    // UI::PrivateData::createNextWindow has scaled the window already: only the drawing has to follow
+     if (scaleFactor != 1.0 && automaticallyScale && resizeNowIfAutoScaling)
+-    {
+-        const Size<uint> size(getSize());
+-
+-        setSize(d_roundToUnsignedInt(size.getWidth() * scaleFactor),
+-                d_roundToUnsignedInt(size.getHeight() * scaleFactor));
+-    }
++        pData->autoScaleFactor = scaleFactor;
+ }
+ #endif
+ 
 diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
-index c4a885a..0f1f26d 100644
 --- a/dgl/src/pugl-extra/wasm.c
 +++ b/dgl/src/pugl-extra/wasm.c
-@@ -638,11 +638,12 @@ puglWheelCallback(const int eventType, const EmscriptenWheelEvent* const wheelEv
+@@ -638,11 +638,12 @@
    const long canvasY = wheelEvent->mouse.canvasY;
  #else
    const char* const className = view->world->strings[PUGL_CLASS_NAME];
@@ -118,7 +155,7 @@ index c4a885a..0f1f26d 100644
      var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
      return canvasWrapper.getBoundingClientRect().y;
    }, className);
-@@ -650,18 +651,20 @@ puglWheelCallback(const int eventType, const EmscriptenWheelEvent* const wheelEv
+@@ -650,18 +651,20 @@
  
    PuglEvent event = {{PUGL_SCROLL, 0}};
    event.scroll.time  = wheelEvent->mouse.timestamp / 1e3;

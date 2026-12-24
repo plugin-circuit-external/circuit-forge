@@ -1,17 +1,38 @@
 diff --git a/dgl/src/NanoVG.cpp b/dgl/src/NanoVG.cpp
 --- a/dgl/src/NanoVG.cpp
 +++ b/dgl/src/NanoVG.cpp
-@@ -1165,6 +1165,10 @@
-     onNanoDisplay();
-     displayChildren();
-     NanoVG::endFrame();
+@@ -407,8 +407,18 @@
+     glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrc);
+     glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDst);
+ 
 +   #ifdef DGL_USE_OPENGL3
-+    // NanoVG leaves without a program, the sub-widgets come next
-+    glUseProgram(reinterpret_cast<const OpenGL3GraphicsContext&>(getGraphicsContext()).program);
++    // NanoVG leaves without a program, but images, rectangles and sub-widgets may come next
++    GLint program = 0;
++    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
 +   #endif
++
+     if (fContext != nullptr)
+         nvgEndFrame(fContext);
++
++   #ifdef DGL_USE_OPENGL3
++    glUseProgram(static_cast<GLuint>(program));
++   #endif
+ 
+     // Restore blend state
+     if (blendEnabled)
+diff --git a/dgl/src/OpenGL.cpp b/dgl/src/OpenGL.cpp
+--- a/dgl/src/OpenGL.cpp
++++ b/dgl/src/OpenGL.cpp
+@@ -105,6 +105,9 @@
+         DISTRHO_SAFE_ASSERT(textureId != 0);
+     }
+     setupCalled = false;
++   #ifdef DGL_USE_GLES
++    rawDataLast = nullptr; // the same memory can have new contents
++   #endif
+     ImageBase::loadFromMemory(rdata, s, fmt);
  }
  
- template class NanoBaseWidget<TopLevelWidget>;
 diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
 --- a/dgl/src/OpenGL3.cpp
 +++ b/dgl/src/OpenGL3.cpp
@@ -99,6 +120,25 @@ diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
  }
  
  void Window::PrivateData::endContext()
+diff --git a/dgl/src/Window.cpp b/dgl/src/Window.cpp
+--- a/dgl/src/Window.cpp
++++ b/dgl/src/Window.cpp
+@@ -524,13 +524,9 @@
+ 
+     puglSetGeometryConstraints(pData->view, minimumWidth, minimumHeight, keepAspectRatio);
+ 
++    // UI::PrivateData::createNextWindow has scaled the window already: only the drawing has to follow
+     if (scaleFactor != 1.0 && automaticallyScale && resizeNowIfAutoScaling)
+-    {
+-        const Size<uint> size(getSize());
+-
+-        setSize(d_roundToUnsignedInt(size.getWidth() * scaleFactor),
+-                d_roundToUnsignedInt(size.getHeight() * scaleFactor));
+-    }
++        pData->autoScaleFactor = scaleFactor;
+ }
+ 
+ void Window::setTransientParent(const uintptr_t transientParentWindowHandle)
 diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
 --- a/dgl/src/pugl-extra/wasm.c
 +++ b/dgl/src/pugl-extra/wasm.c

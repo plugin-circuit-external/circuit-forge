@@ -201,6 +201,8 @@ async function checkPlugin(name, browser, index) {
         const page = await browser.newPage({viewport: VIEWPORT})
         page.on("pageerror", e => failures.push(`page error: ${e}`))
         page.on("console", m => /\[webclap-ui\]|host ERROR/.test(m.text()) && failures.push(m.text().slice(0, 200)))
+        // Whatever such a call should have drawn is missing, which the rest of the check may not notice
+        page.on("console", m => /WebGL.*INVALID_(OPERATION|VALUE|ENUM|FRAMEBUFFER_OPERATION)/.test(m.text()) && failures.push(`drawing failed: ${m.text().slice(0, 150)}`))
         await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
         if (await page.evaluate(() => crossOriginIsolated)) failures.push("the page is isolated, this checks nothing")
         await openEditor(page)

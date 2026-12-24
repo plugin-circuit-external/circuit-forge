@@ -16,7 +16,8 @@ For whoever ports the next one, person or agent. One port at a time, from start 
    `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)). Also read [docs/juce-opengl.md](docs/juce-opengl.md)
    if a JUCE editor uses `OpenGLContext`, and [docs/large-ports.md](docs/large-ports.md) for anything the size of Surge.
 4. **Build and check**: `scripts/build-port.sh ../<name>`, `scripts/check-port.sh build/bundles/<name>.wclap`.
-5. **Look at the screenshots** in `build/checks/<name>/`, and try what the check can't know: presets, menus, settings that
+5. **Compare the screenshots** in `build/checks/<name>/` with pictures of the original: every knob, image and meter has to
+   be there. And try what the check can't know: presets, menus, settings that
    aren't parameters.
 6. **Commit** on `wclap`, one sentence. Never push, never open a pull request or an issue: a person does that.
 
