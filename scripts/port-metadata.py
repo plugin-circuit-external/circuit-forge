@@ -45,6 +45,12 @@ SPDX = [
 ]
 
 
+# How headers name a licence without its text
+HEADERS = [("BSL-1.0", r"Boost Software Licen[sc]e"), ("Apache-2.0", r"Apache Licen[sc]e"), ("MIT", r"(under|the) (the )?(terms of the )?MIT Licen[sc]e"),
+           ("BSD-3-Clause", r"BSD.{0,12}licen[sc]e"), ("MPL-2.0", r"Mozilla Public License"),
+           ("LGPL", r"Lesser General Public Licen[sc]e"), ("AGPL", r"Affero General Public Licen[sc]e"), ("GPL", r"General Public Licen[sc]e")]
+
+
 def fail(*lines):
     for line in lines:
         print(f"port-metadata: {line}", file=sys.stderr)
@@ -63,6 +69,18 @@ def web_url(url):
 
 def spdx_of(text):
     return next((name for name, pattern in SPDX if re.search(pattern, text, re.S | re.I)), "")
+
+
+def header_licence(path):
+    """The licence that a source file's own header names, if it does."""
+    if path.suffix not in (".h", ".hpp", ".c", ".cc", ".cpp", ".cxx", ".js"):
+        return ""
+    head = "".join(re.findall(r"/\*.*?\*/|//[^\n]*\n", path.read_text(errors="replace")[:6000], re.S)[:60])
+    text = re.sub(r"\n[\s*/#]*", " ", head)
+    named = re.search(r"SPDX-License-Identifier:\s*([\w.+-]+)", text)
+    if named:
+        return named[1]
+    return spdx_of(text) or next((name for name, pattern in HEADERS if re.search(pattern, text, re.I)), "")
 
 
 def or_later(licence, files):
@@ -151,7 +169,7 @@ def notice(port, reference):
         first, last = map(int, lines.split("-"))
         text = "\n".join(text.splitlines()[first - 1:last])
     elif path.endswith((".h", ".hpp", ".c", ".cc", ".cpp")):
-        block = re.match(r"\s*(/\*.*?\*/|(?:[ \t]*//[^\n]*\n)+)", text, re.S)
+        block = re.match(r"\s*(/\*.*?\*/|(?:[ \t]*(?://[^\n]*)?\n)+)", text, re.S)
         text = block[1] if block else ""
     return text.strip()
 
@@ -242,6 +260,8 @@ def main():
                 unknown.add(f"{path} has no licence file")
             elif folder != port and folder != port / "wclap":
                 folders.setdefault(folder, set()).add(path)
+            elif (other := header_licence(path)) and other.split("-")[0] != config["license"].split("-")[0]:
+                unknown.add(f"{path}: its header says {other}")
         elif inside(path, FORGE):
             folders.setdefault(FORGE, set()).add(path)
         elif path.name not in ("cmake",) and not any(part.lower() == "cmake" or part.startswith("cmake-") for part in path.parts):
@@ -286,12 +306,15 @@ def main():
     components = list({(c["name"], c["text"]): c for c in sorted(components, key=lambda c: bool(c.get("revision")))}.values())
     components.sort(key=lambda component: component["name"].lower())
 
-    upstream = config["upstream"]
-    if not git(port, "cat-file", "-t", upstream["commit"]) or subprocess.run(
-            ["git", "-C", str(port), "merge-base", "--is-ancestor", upstream["commit"], "HEAD"]).returncode:
+    upstream = config.get("upstream")  # none: your own plugin, not a port
+    if upstream and (not git(port, "cat-file", "-t", upstream["commit"]) or subprocess.run(
+            ["git", "-C", str(port), "merge-base", "--is-ancestor", upstream["commit"], "HEAD"]).returncode):
         fail(f"{name}: upstream.commit {upstream['commit']} isn't in the port's history")
-    version = sys.argv[4] if len(sys.argv) > 4 else subprocess.run(
-        [str(FORGE / "scripts/port-version.sh"), str(port)], capture_output=True, text=True, check=True).stdout.strip().removeprefix("version=")
+    version = sys.argv[4] if len(sys.argv) > 4 else config.get("version")
+    if not version and upstream:
+        version = subprocess.run([str(FORGE / "scripts/port-version.sh"), str(port)], capture_output=True, text=True, check=True).stdout.strip().removeprefix("version=")
+    if not version:
+        fail(f"{name}: wclap/port.toml needs a version")
     repository = web_url(git(port, "remote", "get-url", "plugincircuit") or git(port, "remote", "get-url", "origin"))
     source = {"repository": repository, "commit": git(port, "rev-parse", "HEAD"),
               "kit": {"repository": "https://github.com/plugin-circuit-external/circuit-forge", "commit": git(FORGE, "rev-parse", "HEAD")}}
@@ -305,11 +328,14 @@ def main():
     if not licences:
         fail(f"{name}: the bundle has no licence file of the plugin itself")
     rule = "\n" + "=" * 100 + "\n"
-    intro = (f"{config['title']} is a modified version of {upstream['repository']}, commit {upstream['commit']}.\n"
-             f"By {', '.join(config['authors'])}. Licence: {config['license']}, see {', '.join(licences)}.\n"
-             f"Changes: {upstream['changes']}\n" + (config["notice"].strip() + "\n" if "notice" in config else "")
-             + f"Its complete source: {source['repository']}/tree/{source['commit']}\n"
-             f"built with {source['kit']['repository']}/tree/{source['kit']['commit']}\n\n"
+    closed = config.get("source") is False
+    if closed and upstream:
+        fail(f"{name}: a port has to say where its source is")
+    intro = ((f"{config['title']} is a modified version of {upstream['repository']}, commit {upstream['commit']}.\n" if upstream else f"{config['title']}\n")
+             + f"By {', '.join(config['authors'])}. Licence: {config['license']}, see {', '.join(licences)}.\n"
+             + (f"Changes: {upstream['changes']}\n" if upstream else "") + (config["notice"].strip() + "\n" if "notice" in config else "")
+             + ("" if closed else f"Its complete source: {source['repository']}/tree/{source['commit']}\n")
+             + f"Built with {source['kit']['repository']}/tree/{source['kit']['commit']}\n\n"
              "It contains the following parts, under these licences:\n\n"
              + "".join(f"- {c['name']} ({c['license']}){' ' + c['url'] if c.get('url') else ''}{', ' + c['note'] if c.get('note') else ''}\n" for c in components))
     (bundle / "THIRD-PARTY.txt").write_text(intro + "".join(
@@ -318,9 +344,10 @@ def main():
     metadata = {
         "$schema": json.loads(SCHEMA.read_text())["$id"], "schemaVersion": 1, "name": name, "title": config["title"], "version": version,
         "description": config["description"], **({"homepage": config["homepage"]} if "homepage" in config else {}), "authors": config["authors"],
-        "license": config["license"], "bundleLicense": combined([config["license"], *(c["license"] for c in components)]), "licenseFiles": licences + ["THIRD-PARTY.txt"], "source": source,
-        "upstream": {"repository": upstream["repository"], "commit": upstream["commit"],
-                     **({} if not re.search(r"\.webclap", version) else {"version": re.sub(r"\.webclap.*", "", version)}), "changes": upstream["changes"]},
+        "license": config["license"], "bundleLicense": combined([config["license"], *(c["license"] for c in components)]), "licenseFiles": licences + ["THIRD-PARTY.txt"],
+        **({} if closed else {"source": source}),
+        **({} if not upstream else {"upstream": {"repository": upstream["repository"], "commit": upstream["commit"],
+                     **({} if not re.search(r"\.webclap", version) else {"version": re.sub(r"\.webclap.*", "", version)}), "changes": upstream["changes"]}}),
         "plugins": plugins,
         "thirdParty": [{key: c[key] for key in ("name", "kind", "license", "copyright", "url", "revision", "note") if c.get(key)} for c in components]}
     try:

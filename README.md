@@ -59,4 +59,5 @@ What you build on has its own terms:
   contain parts of it (`licenses/DPF-ISC.txt`).
 - **[open-webclap](https://github.com/andremichelle/open-webclap)**, MIT: parts of `modules/wclap_juce/`, `test-host/` and the JUCE
   patch come from it (`licenses/open-webclap-MIT.txt`).
+- **Every bundle** lists what is inside and under which licence, written from the build: see [docs/metadata.md](docs/metadata.md).
 - **Plugins we ported** keep the licence of their authors, often the GPL. The kit changes nothing about that.

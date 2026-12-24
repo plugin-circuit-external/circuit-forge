@@ -4,7 +4,7 @@
   "title": "WebCLAP metadata",
   "description": "What a WebCLAP bundle contains, where its source is and under which licences its parts are. metadata.json inside the bundle, and the same with \"package\" beside the archive of a release.",
   "type": "object",
-  "required": ["schemaVersion", "name", "title", "version", "description", "license", "bundleLicense", "licenseFiles", "source", "plugins", "thirdParty"],
+  "required": ["schemaVersion", "name", "title", "version", "description", "license", "bundleLicense", "licenseFiles", "plugins", "thirdParty"],
   "additionalProperties": false,
   "properties": {
     "$schema": {"type": "string"},
@@ -19,7 +19,7 @@
     "bundleLicense": {"$ref": "#/$defs/spdx", "description": "All licences that apply to the bundle together: license and those of thirdParty"},
     "licenseFiles": {"description": "Files in the bundle with the licence and all notices", "type": "array", "items": {"type": "string"}, "minItems": 1},
     "source": {
-      "description": "The exact source of this bundle",
+      "description": "The exact source of this bundle. Not there for a plugin whose source isn't public",
       "type": "object",
       "required": ["repository", "commit"],
       "additionalProperties": false,
@@ -89,6 +89,8 @@
       }
     }
   },
+  "if": {"required": ["upstream"]},
+  "then": {"required": ["source"]},
   "$defs": {
     "url": {"type": "string", "pattern": "^https://"},
     "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},

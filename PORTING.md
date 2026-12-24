@@ -63,7 +63,10 @@ jobs:
   things we don't need, and some send messages to the author's chat.
 - **Release**: start the workflow by hand with `release`. The tag is the original's last tag, or the version in
   `wclap/CMakeLists.txt` if it has none, plus `.webclap`: `1.3.0.webclap`, then `1.3.0.webclap.2`. Never a leading `v`,
-  the originals' release workflows react to it. A bundle without third-party notices isn't released.
+  the originals' release workflows react to it. Every run
+  leaves the packed bundle and its JSON as the artifact `release`.
+- **Metadata and notices**: the run writes `metadata.json` and `THIRD-PARTY.txt` from the build and `wclap/port.toml`, and
+  fails if it finds something without a known licence. See [docs/metadata.md](docs/metadata.md).
 
 ## Give up when
 
@@ -88,6 +91,7 @@ take the next one.
 | Settings saved in the editor are lost | The editor's files live in memory until it closes. Say so in the notes; what a session needs belongs in the state |
 | `signal.h` errors in JUCE | The plugin needs `LINUX=1` for its own code, and JUCE looks at the same name. Set it only on the plugin's files (`set_source_files_properties`) |
 | Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |
+| Firefox or WebKit has no WebGL on Linux | They need a display, also headless. `check-port.sh` starts Xvfb if there is none |
 | A notice you changed isn't in the bundle | Files copied after linking are only copied when it links again: touch a source file |
 
 ## Limits

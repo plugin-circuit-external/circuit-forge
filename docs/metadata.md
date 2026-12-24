@@ -1,0 +1,62 @@
+# Metadata and licence notices
+
+Every bundle carries `metadata.json` and `THIRD-PARTY.txt`, and a release has the same JSON beside the archive, with the
+archive's size and SHA-256. The JSON follows [`schema/webclap-metadata.schema.json`](../schema/webclap-metadata.schema.json):
+
+| Field | What it says |
+| --- | --- |
+| `name`, `title`, `version`, `description`, `authors`, `homepage` | The bundle. A port has the authors of the original |
+| `plugins` | Id, name, vendor, version and features, read from the module itself |
+| `license` | Licence of the plugin's own code, as an SPDX expression |
+| `bundleLicense` | All licences that apply to the bundle together |
+| `thirdParty` | Every library, font, sample and runtime inside: name, licence, copyright, address, commit |
+| `source`, `upstream` | The exact commits of the port, the kit and the original, and what was changed |
+| `package` | File name, size and SHA-256 of the archive, only in the JSON of a release |
+
+```sh
+scripts/build-port.sh ../my-plugin my-plugin
+scripts/port-metadata.sh ../my-plugin my-plugin
+scripts/pack-port.py build/bundles/my-plugin.wclap build/release
+```
+
+## wclap/port.toml
+
+Nobody has to list the libraries. `port-metadata.py` takes every file the build read or copied into the bundle and looks for
+the nearest licence file. You write down the plugin itself, and what has no licence file:
+
+```toml
+title = "My Plugin"
+description = "One sentence"
+authors = ["Who made the original"]
+license = "GPL-3.0-or-later"
+own = ["resources/samples"]    # fonts and samples that belong to the plugin itself
+
+[upstream]
+repository = "https://github.com/someone/my-plugin"
+commit = "0123456789abcdef0123456789abcdef01234567"    # what the branch wclap is based on
+changes = "Built for WebAssembly, with the editor as a separate web module."
+
+[[component]]
+name = "Lua"
+license = "MIT"
+url = "https://www.lua.org"
+paths = ["libs/lua"]
+notice = ["libs/lua/src/lua.h:420-441"]    # a file, lines of it, or kit:licenses/fonts/OFL-1.1.txt
+```
+
+`notice` of a source file without lines takes its first comment. Without `notice`, the entry only corrects the name, licence
+or address of something that has a licence file.
+
+It stops with an error if a library has no known licence, if a font or sample isn't mentioned, if a file among the
+plugin's own names another licence in its header, if an entry isn't in the build
+any more, or if a file comes from outside the checkouts. **Don't silence it by guessing.** Look the thing up; if nobody
+knows where it is from, it can't be in the bundle. OB-Xf had a font of 1994 without author or licence, so our build uses
+another one in its place.
+
+What it can't see: artwork and presets in the plugin's own folders count as the plugin's. Look for notes about them in the
+original's README and docs.
+
+## Your own plugin
+
+Leave out `[upstream]` and add `version`. If its source isn't public, add `source = false` and use a licence such as
+`LicenseRef-Proprietary`; the notices of the libraries inside are still written, which most of their licences ask for.
