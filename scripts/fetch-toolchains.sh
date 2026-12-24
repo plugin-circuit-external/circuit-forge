@@ -55,6 +55,7 @@ emsdk() {
 juce() {
     checkout https://github.com/juce-framework/JUCE 8.0.18-security e929d107f59a7d14d826236bbe66fcc4ee46fdc8 "$1"
     git -C "$1" apply "$forge/patches/juce-8.0.18-wclap.patch"
+    sha256 "$forge/patches/juce-8.0.18-wclap.patch" >"$1/.wclap-patch"
 }
 
 clap() {
@@ -77,6 +78,15 @@ fetch() {
     mv "$work/$2" "$dir/$2"
     echo "fetched $2"
 }
+
+# Our JUCE patch changes with the kit: apply the current one to a copy that has an older one.
+juce_patch=$(sha256 "$forge/patches/juce-8.0.18-wclap.patch")
+if [ -d "$dir/juce-8.0.18" ] && [ "$(cat "$dir/juce-8.0.18/.wclap-patch" 2>/dev/null)" != "$juce_patch" ]; then
+    git -C "$dir/juce-8.0.18" checkout -q -- . && git -C "$dir/juce-8.0.18" clean -qfd
+    git -C "$dir/juce-8.0.18" apply "$forge/patches/juce-8.0.18-wclap.patch"
+    echo "$juce_patch" >"$dir/juce-8.0.18/.wclap-patch"
+    echo "patched juce-8.0.18 again"
+fi
 
 fetch wasi_sdk wasi-sdk-34 & jobs=($!)
 fetch emsdk emsdk-7.0.0 & jobs+=($!)

@@ -1,9 +1,11 @@
 // check.mjs <bundle.wclap> [screenshot folder]: runs every plugin of a bundle in test-host/ on a page that is NOT
 // cross-origin isolated (threads refused), in Chromium, Firefox and WebKit. Per plugin: it loads, makes sound, its
-// editor opens and draws, and dragging in the editor changes a parameter in the module.
+// editor opens and draws, shows parameter changes that come from the host, and dragging in it changes a parameter in the
+// module. The first screenshot in Playwright's WebKit lacks what a worker has drawn, later ones have it.
 //
-// Playwright's headless WebKit never shows a worker's OffscreenCanvas (a plain test page has the same problem, Safari
-// doesn't), so drawing isn't judged there.
+// In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
+//
+// Not covered: meters that stand still, menus.
 import {existsSync, mkdirSync, readFileSync} from "fs"
 import {createServer} from "http"
 import {basename, dirname, extname, join, normalize, resolve} from "path"
@@ -67,6 +69,30 @@ const coloursIn = async (page, png) => page.evaluate(async data => {
     return new Set(pixels).size
 }, png.toString("base64"))
 
+// Moves the first 100 parameters from the host's side: the editor has to look different after that. An editor that is
+// never still passes without proving anything.
+async function followsHost(page) {
+    const audio = page.locator("#audio") // parameters arrive with the next block, so the audio has to run
+    for (let i = 0; i < 5 && !/^Audio on/.test(await audio.innerText()); i++) {
+        await audio.click()
+        await page.waitForTimeout(1000)
+    }
+    if (!/^Audio on/.test(await audio.innerText())) throw new Error("the browser doesn't start the audio")
+    const before = await page.locator("#plugin").screenshot()
+    await page.evaluate(() => {
+        for (const slider of [...document.querySelectorAll("#params input[type=range]")].slice(0, 100)) {
+            const min = Number(slider.min), range = Number(slider.max) - min
+            slider.value = min + range * (Number(slider.value) - min > range / 2 ? 0.2 : 0.8)
+            slider.dispatchEvent(new Event("input", {bubbles: true}))
+        }
+    })
+    for (let i = 0; i < 10; i++) {
+        await page.waitForTimeout(500)
+        if (!before.equals(await page.locator("#plugin").screenshot())) return true
+    }
+    return false
+}
+
 // Drags over a grid until the module reports another parameter value
 async function dragSomething(page) {
     const values = () => page.locator("#params").innerText()
@@ -85,6 +111,38 @@ async function dragSomething(page) {
     return false
 }
 
+// Which parameters does each point of a grid change?
+async function dragMap(browser, index, density) {
+    const page = await browser.newPage({viewport: {width: 1500, height: 1000}, deviceScaleFactor: density})
+    await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
+    await page.locator("#plugin").waitFor({state: "visible", timeout: 20000})
+    await page.waitForTimeout(6000)
+    const values = () => page.evaluate(() => [...document.querySelectorAll("#params .param")].map(p => p.textContent))
+    const box = await page.locator("#plugin").boundingBox(), map = new Map()
+    let before = await values()
+    for (let row = 1; row < 8; row++) for (let column = 1; column < 12; column++) {
+        const x = box.x + box.width * column / 12, y = box.y + box.height * row / 8
+        await page.mouse.move(x, y)
+        await page.mouse.down()
+        await page.mouse.move(x + 6, y - 40, {steps: 4})
+        await page.mouse.up()
+        await page.waitForTimeout(60)
+        const now = await values(), changed = now.flatMap((text, i) => text === before[i] ? [] : [i])
+        if (changed.length) map.set(`${row},${column}`, changed)
+        before = now
+        await page.keyboard.press("Escape")
+    }
+    await page.close()
+    return map
+}
+
+// An editor that mixes up pixels and points draws well at density 2, but the mouse hits something else
+async function sameAtDensity2(browser, index) {
+    const [one, two] = await Promise.all([dragMap(browser, index, 1), dragMap(browser, index, 2)])
+    const same = [...one].filter(([point, changed]) => two.get(point)?.some(i => changed.includes(i))).length
+    return {same, of: one.size}
+}
+
 async function checkPlugin(name, browser, index) {
     const failures = [], blank = await browser.newPage()
     await blank.goto(`${origin}/blank`)
@@ -92,6 +150,7 @@ async function checkPlugin(name, browser, index) {
     if (sound.error) return {failures: [sound.error]}
     if (sound.bad) failures.push("output isn't finite")
     if (sound.effect && sound.db < -100) failures.push("silent")
+    if (!sound.gui && existsSync(join(bundle, "ui"))) failures.push("has a ui/ folder, but the module offers no editor")
     if (sound.gui) {
         const page = await browser.newPage({viewport: {width: 1500, height: 1000}})
         page.on("pageerror", e => failures.push(`page error: ${e}`))
@@ -105,11 +164,17 @@ async function checkPlugin(name, browser, index) {
         for (const began = Date.now(); !drawn && Date.now() - began < 20000;) {
             await page.waitForTimeout(2500)
             const png = await page.locator("#plugin").screenshot(path ? {path} : {})
-            drawn = name === "webkit" || await coloursIn(blank, png) >= 16
+            drawn = await coloursIn(blank, png) >= 16
         }
         if (!drawn) failures.push("the editor is blank")
         if (!await dragSomething(page)) failures.push("dragging in the editor changed no parameter")
+        // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
+        if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()
+        if (sound.params && name === "chromium") {
+            const {same, of} = sound.density = await sameAtDensity2(browser, index)
+            if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same parameters`)
+        }
     }
     await blank.close()
     return {...sound, failures}
@@ -128,6 +193,7 @@ await Promise.all(Object.keys(launch).map(async name => {
         threads += result.threads || 0
         console.log(`${result.failures.length ? "FAIL" : "ok  "} ${name.padEnd(8)} ${result.id || `plugin ${index}`}`
             + (result.id ? ` rms=${result.db.toFixed(2)} dB cpu=${result.cpu.toFixed(1)}%` : "")
+            + (result.density ? ` density 2: ${result.density.same}/${result.density.of} drags alike` : "")
             + (result.failures.length ? `: ${[...new Set(result.failures)].slice(0, 4).join("; ")}` : ""))
     }
     await browser.close()

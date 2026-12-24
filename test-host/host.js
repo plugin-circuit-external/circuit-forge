@@ -26,6 +26,7 @@ async function start() {
     bundle = bundle.replace(/\/$/, "")
 
     context = new AudioContext({latencyHint: "interactive"})
+    context.onstatechange = updateAudioButton // some browsers start it without a click, a moment later
     await context.audioWorklet.addModule("clap-host-worklet.js")
     node = new AudioWorkletNode(context, "clap-host", {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]})
     node.connect(context.destination)
@@ -53,7 +54,10 @@ document.getElementById("audio").addEventListener("click", () => {
 })
 // Clicks into the plugin window count as a user gesture for the parent too
 window.addEventListener("blur", () => setTimeout(() => document.activeElement === frame && resumeAudio()))
-for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, resumeAudio)
+// Not on the button itself: this would start the audio, and its click right after that stop it again
+for (const type of ["pointerdown", "keydown"]) window.addEventListener(type, event => {
+    if (event.target.id !== "audio") resumeAudio()
+})
 
 // ---------------------------------------------------------------------------------------------------------------
 // Worklet (the plugin)
