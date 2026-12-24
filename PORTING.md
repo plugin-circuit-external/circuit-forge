@@ -72,7 +72,7 @@ jobs:
 - **macOS and Windows**: a release run also checks the bundle that Linux built in WebKit on macOS and in Chromium and Firefox
   on Windows (`browsers.yml`), and publishes nothing if one fails. A normal push doesn't run them. If a job is
   cancelled with "not acquired by Runner", GitHub had no machine: `gh run rerun <run> --failed` repeats only that job.
-  Firefox on Windows has no sound card there, so it reports parameter changes as not checked; Linux checks those. Any release can be checked again:
+  The Windows machines have no sound card, without which Firefox starts no audio: there a timer drives the engine. Any release can be checked again:
   `gh workflow run browsers.yml -R plugin-circuit-external/circuit-forge -f repository=plugin-circuit-external/<name>`.
 - **Release**: start the workflow by hand with `release`. The tag is the original's last tag, or the version in
   `wclap/CMakeLists.txt` if it has none, plus `.webclap`: `1.3.0.webclap`, then `1.3.0.webclap.2`. Never a leading `v`,

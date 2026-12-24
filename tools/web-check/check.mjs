@@ -6,7 +6,7 @@
 // In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
 //
 // BROWSERS="webkit" runs only some of them, PLUGINS is the number of plugins in the bundle. NO_SOUND_CARD=1 for a machine
-// without one, where Firefox starts no audio: what needs it is then reported as not checked, not as failed. NO_GPU=1 for Windows without a graphics card: Firefox then draws WebGL in
+// without one, where Firefox starts no audio: a timer then takes the place of the sound card. NO_GPU=1 for Windows without a graphics card: Firefox then draws WebGL in
 // software (WARP) instead of refusing it.
 //
 // Not covered: meters that stand still, menus.
@@ -101,6 +101,44 @@ async function openEditor(page) {
     if (covered) throw new Error("the test page's controls cover the editor")
 }
 
+// Stands in for the browser's audio: runs the page's worklet on a timer, as many blocks as time has passed
+const timerAudio = worklet => {
+    const RATE = 48000, BLOCK = 128
+    let started = 0, blocks = 0, processor = null, Processor
+    window.AudioContext = class {
+        sampleRate = RATE
+        state = "suspended"
+        destination = {}
+        audioWorklet = {addModule: async () => {}}
+        change(state) {
+            this.state = state
+            started = performance.now()
+            blocks = 0
+            this.onstatechange?.()
+        }
+        async resume() {this.change("running")}
+        async suspend() {this.change("suspended")}
+        constructor() {
+            setInterval(() => {
+                if (this.state !== "running" || !processor) return
+                const due = Math.floor((performance.now() - started) / 1000 * RATE / BLOCK)
+                blocks = Math.max(blocks, due - 40) // behind by more than 0.1 s: skip, as a sound card would
+                for (; blocks < due; blocks++) processor.process([], [[new Float32Array(BLOCK), new Float32Array(BLOCK)]])
+            }, 10)
+        }
+    }
+    window.AudioWorkletNode = class {
+        constructor() {
+            const {port1, port2} = new MessageChannel()
+            this.port = port1
+            class Base {port = port2}
+            new Function("sampleRate", "currentTime", "registerProcessor", "AudioWorkletProcessor", worklet)(RATE, 0, (_, type) => Processor = type, Base)
+            processor = new Processor()
+        }
+        connect() {}
+    }
+}
+
 // Moves the first 100 parameters from the host's side: the editor has to look different after that. An editor that is
 // never still passes without proving anything.
 async function followsHost(page) {
@@ -109,10 +147,7 @@ async function followsHost(page) {
         await audio.click()
         await page.waitForTimeout(1000)
     }
-    if (!/^Audio on/.test(await audio.innerText())) {
-        if (process.env.NO_SOUND_CARD) return null
-        throw new Error("the browser doesn't start the audio")
-    }
+    if (!/^Audio on/.test(await audio.innerText())) throw new Error("the browser doesn't start the audio")
     const before = await page.locator("#plugin").screenshot()
     await page.evaluate(() => {
         for (const slider of [...document.querySelectorAll("#params input[type=range]")].slice(0, 100)) {
@@ -206,6 +241,7 @@ async function checkPlugin(name, browser, index) {
         sound.note = "EDITOR NOT CHECKED, this WebKit has no WebGL in workers"
     else if (sound.gui) {
         const page = await browser.newPage({viewport: VIEWPORT})
+        if (process.env.NO_SOUND_CARD && name === "firefox") await page.addInitScript(timerAudio, worklet)
         page.on("pageerror", e => failures.push(`page error: ${e}`))
         page.on("console", m => /\[webclap-ui\]|host ERROR/.test(m.text()) && failures.push(m.text().slice(0, 200)))
         // Whatever such a call should have drawn is missing, which the rest of the check may not notice
@@ -224,9 +260,7 @@ async function checkPlugin(name, browser, index) {
         if (!drawn) failures.push("the editor is blank")
         if (!await dragSomething(page)) failures.push("dragging in the editor changed no parameter")
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
-        const follows = !sound.params || await followsHost(page)
-        if (follows === null) sound.note = "PARAMETER CHANGES FROM THE HOST NOT CHECKED, no sound card"
-        else if (!follows) failures.push("the editor doesn't show parameter changes from the host")
+        if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()
         if (sound.params && name === "chromium") {
             const {same, of} = sound.density = await sameAtDensity2(browser, index)
