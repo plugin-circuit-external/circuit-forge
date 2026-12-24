@@ -15,18 +15,23 @@ For whoever ports the next one, person or agent. One port at a time, from start 
    parameters), Signalsmith Basics (no JUCE, HTML editor), Six Sines (has its own CLAP build: `module.sh`),
    `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)). Also read [docs/juce-opengl.md](docs/juce-opengl.md)
    if a JUCE editor uses `OpenGLContext`, and [docs/large-ports.md](docs/large-ports.md) for anything the size of Surge.
-4. **Build and check**: `scripts/build-port.sh ../<name>`, `scripts/check-port.sh build/bundles/<name>.wclap`.
-5. **Compare the screenshots** in `build/checks/<name>/` with pictures of the original: every knob, image and meter has to
-   be there. And try what the check can't know: presets, menus, settings that
-   aren't parameters.
-6. **Commit** on `wclap`, one sentence. Never push, never open a pull request or an issue: a person does that.
+4. **Fork, commit, push.** The fork is public, in `plugin-circuit-external`. Commit on `wclap`, one sentence, and push only
+   that branch, only to our fork. CI builds and checks it, see below. The same by hand: `scripts/build-port.sh ../<name>`,
+   `scripts/check-port.sh build/bundles/<name>.wclap`. Never open a pull request or an issue at the original: a person does.
+5. **Look at the editor.** Required before a release: put the screenshots of the check (artifact `checks`, or
+   `build/checks/<name>/`) beside a picture of the original, from its website, manual or README, and go through it part by
+   part. Every knob, image, text and meter has to be there. The check itself doesn't notice missing knobs. Write down in the
+   notes which picture it was, or that there is none.
+6. **Use it.** Presets, saving and loading, menus, import and export, settings that aren't parameters.
+7. **Compare the sound.** Required before a release if anything in the engine was changed, see "Done means".
+8. **Release** through CI, then download it, run it once, and set the entry to `passed`.
 
 Changes to the plugin's own sources stay few and small, and general enough to offer upstream. Don't change its sound,
 parameters, ids or state format.
 
 ## Done means
 
-- `check-port.sh` prints `PASS`. Never loosen the check to get there; if the check is wrong, stop and say so.
+- `check-port.sh` prints `PASS`, and the release run passes on macOS and Windows. Never loosen the check to get there; if the check is wrong, stop and say so.
 - After any change to the engine: presets rendered natively by the original's engine and by ours, with the same random seed,
   are identical to the bit. Build both for `x86_64` if the original was made for Intel.
 - After any change to parameter code: ids, names, ranges and defaults are the same as in the unchanged plugin.
@@ -64,6 +69,11 @@ jobs:
 
 - **Look at the original's workflows before the first push.** Delete those on our branch that would run there: they build
   things we don't need, and some send messages to the author's chat.
+- **macOS and Windows**: a release run also checks the bundle that Linux built in WebKit on macOS and in Chromium and Firefox
+  on Windows (`browsers.yml`), and publishes nothing if one fails. A normal push doesn't run them. If a job is
+  cancelled with "not acquired by Runner", GitHub had no machine: `gh run rerun <run> --failed` repeats only that job.
+  Firefox on Windows has no sound card there, so it reports parameter changes as not checked; Linux checks those. Any release can be checked again:
+  `gh workflow run browsers.yml -R plugin-circuit-external/circuit-forge -f repository=plugin-circuit-external/<name>`.
 - **Release**: start the workflow by hand with `release`. The tag is the original's last tag, or the version in
   `wclap/CMakeLists.txt` if it has none, plus `.webclap`: `1.3.0.webclap`, then `1.3.0.webclap.2`. Never a leading `v`,
   the originals' release workflows react to it. Every run
@@ -95,7 +105,7 @@ take the next one.
 | `signal.h` errors in JUCE | The plugin needs `LINUX=1` for its own code, and JUCE looks at the same name. Set it only on the plugin's files (`set_source_files_properties`) |
 | Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |
 | Firefox or WebKit has no WebGL on Linux | They need a display, also headless. `check-port.sh` starts Xvfb if there is none |
-| "EDITOR NOT CHECKED, this WebKit has no WebGL in workers" | JUCE's OpenGL editors draw in a worker. WebKit on Linux can't do that there, so the check skips the editor in that one browser. Run the check once on a Mac, where WebKit can |
+| "EDITOR NOT CHECKED, this WebKit has no WebGL in workers" | JUCE's OpenGL editors draw in a worker. WebKit on Linux can't do that there, so the check skips the editor in that one browser. A release run checks it on macOS, where WebKit can |
 | An oscillator sounds slightly different from the Intel original | A `double` above 2^32 converted to `unsigned int` wraps on Intel, but WebAssembly and ARM clamp it. Convert to `long long` first. `-fsanitize=undefined` finds these places. Add `-fwrapv` if phases are integers that overflow |
 | A notice you changed isn't in the bundle | Files copied after linking are only copied when it links again: touch a source file |
 

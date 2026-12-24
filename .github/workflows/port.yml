@@ -1,6 +1,6 @@
 name: Port
 
-# Builds and checks a port, and releases it if asked to. A port's own workflow calls this, see PORTING.md.
+# Builds and checks a port on Linux. If asked to release it, checks the same bundle on macOS and Windows and publishes it. A port's own workflow calls this, see PORTING.md.
 on:
   workflow_call:
     inputs:
@@ -92,9 +92,14 @@ jobs:
           name: release
           path: release
 
-  release:
+  browsers:
     if: inputs.release
     needs: build
+    uses: ./.github/workflows/browsers.yml
+
+  release:
+    if: inputs.release
+    needs: [build, browsers]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
