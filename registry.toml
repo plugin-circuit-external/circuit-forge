@@ -478,13 +478,13 @@ upstream = "https://github.com/tiagolr/filtr"
 license = "AGPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 188
 release = "v1.3.0"
 commit = "b42c4e0aad"
 kloc = 15.5
-note = "same author as RipplerX"
+note = "the Ladder filter differs from the native Mac build because of the maths library"
 
 [[plugin]]
 name = "QDelay"
