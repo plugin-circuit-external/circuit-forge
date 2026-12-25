@@ -245,7 +245,7 @@ class ClapHost extends AudioWorkletProcessor {
         switch (m.type) {
             case "load": return this.load(m)
             case "openGui": return this.openGui()
-            case "closeGui": return this.closeGui()
+            case "closeGui": this.closeGui(); break // the end of a held gesture has to go out
             case "receive":
                 if (!this.ready || !this.webview) return
                 this.fn(this.webview + 8)(this.plugin, this.copyIn(m.bytes), m.bytes.byteLength)

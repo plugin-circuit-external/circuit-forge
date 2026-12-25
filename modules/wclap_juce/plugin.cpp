@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -268,6 +269,8 @@ private:
     Ring<Gesture, 4096> pageGestures;   // main -> audio. A lost end leaves the host with a held knob, and one program can touch all parameters
     Ring<ShortMidi, 256> pageMidi;      // main -> audio
     std::atomic<bool> anyForHost { false }, anyForPage { false };
+    /** What the user did just before a loaded state got to the page arrives here after it: the page has to hear of it. Main thread */
+    std::chrono::steady_clock::time_point echoUntil {};
     std::atomic<bool> latencyChanged { false }, stateChanged { false }, infoChanged { false }, callbackPending { false };
     std::atomic<bool> stateChangedByPage { false };
     std::atomic<int> dispatchedMessages { 0 };
@@ -741,7 +744,7 @@ void Plugin::changed (Parameter& p, float)
         p.tellHost = true;
         anyForHost = true;
     }
-    if (currentOrigin != Origin::page)
+    if (currentOrigin != Origin::page || std::chrono::steady_clock::now() < echoUntil)
     {
         p.tellPage = true;
         anyForPage = true;
@@ -868,17 +871,26 @@ bool Plugin::saveState (const clap_ostream_t& stream)
 static std::unique_ptr<juce::XmlElement> withoutNan (const void* data, size_t size)
 {
     const std::string_view text (static_cast<const char*> (data), size);
-    const auto isNanText = [] (const juce::String& value)
-    { return value.trim().trimCharactersAtStart ("+-").startsWithIgnoreCase ("nan") && ! value.containsAnyOf ("bcdefghijklmopqrstuvwxyzBCDEFGHIJKLMOPQRSTUVWXYZ"); };
-
-    if (text.find ("nan") == text.npos && text.find ("NaN") == text.npos && text.find ("NAN") == text.npos)
+    const auto isNanText = [] (const juce::XmlElement& element)
+    {
+        const auto value = element.getStringAttribute ("value").trim();
+        const auto number = value.trimCharactersAtStart ("+-");
+        // JUCE reads every spelling as a number. Elsewhere it may be a name, so only what a program writes
+        return element.hasTagName ("PARAM") ? number.equalsIgnoreCase ("nan") || number.startsWithIgnoreCase ("nan(")
+                                            : number == "nan" || number.startsWith ("nan(");
+    };
+    const auto isN = [] (char c) { return c == 'n' || c == 'N'; };
+    auto mayHaveOne = false;
+    for (size_t i = 0; i + 2 < text.size() && ! mayHaveOne; ++i)
+        mayHaveOne = isN (text[i]) && (text[i + 1] == 'a' || text[i + 1] == 'A') && isN (text[i + 2]);
+    if (! mayHaveOne)
         return nullptr;
 
     auto xml = juce::AudioProcessor::getXmlFromBinary (data, (int) size);
     auto found = false;
     const std::function<void (juce::XmlElement&)> clean = [&] (juce::XmlElement& element)
     {
-        if (isNanText (element.getStringAttribute ("value")))
+        if (isNanText (element))
         {
             element.removeAttribute ("value");
             found = true;
@@ -930,6 +942,7 @@ bool Plugin::loadState (const clap_istream_t& stream)
         hostParams->rescan (host, CLAP_PARAM_RESCAN_VALUES);
     if (pageOpen)
         sendState();
+    echoUntil = std::chrono::steady_clock::now() + std::chrono::seconds (1);
     requestMainThread();
     return true;
 }

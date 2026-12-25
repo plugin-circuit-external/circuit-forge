@@ -250,13 +250,15 @@ private:
     Ring<PageEvent, maxPageEvents> pageEvents; // main -> audio
     std::atomic<bool> anyForPage { false }, callbackPending { false }, innerCallback { false };
     std::atomic<bool> pageOpen { false }; // written on the main thread
+    /** What the user did just before a loaded state got to the page arrives after it: for a second the page hears of its own values */
+    std::atomic<bool> echoToPage { false };
 
     // main thread
     std::vector<uint32_t> heldByPage; // clap ids
     WclapNihLink link {};
     clap_id timerId = CLAP_INVALID_ID;
     uint32_t width = 0, height = 0;
-    std::chrono::steady_clock::time_point lastPageUpdate;
+    std::chrono::steady_clock::time_point lastPageUpdate, echoUntil;
 
     friend struct Extensions;
 };
@@ -608,6 +610,13 @@ void Wrapper::prepareEvents (const clap_input_events_t* events)
 
 void Wrapper::reportPageEvents (const clap_output_events_t* events, uint32_t frame)
 {
+    if (echoToPage)
+        for (uint32_t i = 0; i < numTakenValues; ++i)
+            if (auto* parameter = findParameter (takenValues[i].param_id))
+            {
+                parameter->hostValue = takenValues[i].value;
+                parameter->tellPage = anyForPage = true;
+            }
     if (events == nullptr)
         return;
     for (uint32_t i = 0; i < numTaken; ++i)
@@ -666,6 +675,8 @@ void Wrapper::runMainThread()
     if (link.session == nullptr)
         return;
 
+    if (echoToPage && std::chrono::steady_clock::now() >= echoUntil)
+        echoToPage = false;
     if (anyForPage.exchange (false))
         for (uint32_t i = 0; i < numParameters; ++i)
             if (parameters[i].tellPage.exchange (false))
@@ -793,6 +804,8 @@ bool Wrapper::loadState (const clap_istream_t& stream)
         hostParams->rescan (host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
     if (link.session != nullptr)
     {
+        echoUntil = std::chrono::steady_clock::now() + std::chrono::seconds (1);
+        echoToPage = true;
         sendSnapshot();
         wclap_nih_page_state_loaded (link.session);
     }

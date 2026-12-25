@@ -254,6 +254,9 @@ private:
     Ring<PageEvent, 1024> pageEvents; // main -> audio
     Ring<Note, 256> pageNotes;        // main -> audio
     std::atomic<bool> anyForHost { false }, anyForPage { false }, callbackPending { false }, stateDirty { false };
+    /** What the user did just before a loaded state got to the page arrives after it: for a second the page hears of its own values */
+    std::atomic<bool> echoToPage { false };
+    std::chrono::steady_clock::time_point echoUntil {}; // main thread
     std::atomic<bool> pageOpen { false }; // written on the main thread
     bool hasProcessed = false;            // since the activation, audio thread while active
 
@@ -859,6 +862,8 @@ void PluginClap::exchangeEvents (const clap_output_events_t* events, uint32_t la
         {
             exporter->setParameterValue (e.index, e.newValue);
             pushValue (e.index, e.newValue);
+            if (echoToPage)
+                parameters[e.index].tellPage = anyForPage = true;
             continue;
         }
         clap_event_param_gesture_t event {};
@@ -931,6 +936,8 @@ void PluginClap::runMainThread()
     if (! pageOpen)
         return;
 
+    if (echoToPage && std::chrono::steady_clock::now() >= echoUntil)
+        echoToPage = false;
     if (anyForPage.exchange (false))
         for (uint32_t i = 0; i < numParameters; ++i)
             if (parameters[i].tellPage.exchange (false))
@@ -1076,6 +1083,8 @@ bool PluginClap::loadState (const clap_istream_t& stream)
         hostParams->rescan (host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
     if (pageOpen)
     {
+        echoUntil = std::chrono::steady_clock::now() + std::chrono::seconds (1);
+        echoToPage = true;
         sendSnapshot();
         if (extension != nullptr)
             extension->stateLoaded (sender());
