@@ -1,16 +1,17 @@
 diff --git a/dgl/src/NanoVG.cpp b/dgl/src/NanoVG.cpp
 --- a/dgl/src/NanoVG.cpp
 +++ b/dgl/src/NanoVG.cpp
-@@ -407,8 +407,18 @@
+@@ -406,9 +406,19 @@
+     glGetBooleanv(GL_BLEND, &blendEnabled);
      glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrc);
      glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDst);
- 
++
 +   #ifdef DGL_USE_OPENGL3
 +    // NanoVG leaves without a program, but images, rectangles and sub-widgets may come next
 +    GLint program = 0;
 +    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
 +   #endif
-+
+ 
      if (fContext != nullptr)
          nvgEndFrame(fContext);
 +
@@ -62,17 +63,7 @@ diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
      }
  
 -    GLfloat x, y, w, h;
-+    // corners in pixels, clockwise around the middle as in the OpenGL2 variant
-+    const double w2 = getWidth() / 2.0, h2 = getHeight() / 2.0;
-+    const double angle = pData->rotationAngle != 0 ? normValue * pData->rotationAngle * M_PI / 180.0 : 0.0;
-+    const double c = std::cos(angle), sn = std::sin(angle);
-+    const auto px = [&](const double x, const double y) {
-+        return static_cast<GLfloat>((w2 + x * c - y * sn) / gl3context.width * 2 - 1);
-+    };
-+    const auto py = [&](const double x, const double y) {
-+        return static_cast<GLfloat>((h2 + x * sn + y * c) / gl3context.height * -2 + 1);
-+    };
- 
+-
 -    if (pData->rotationAngle != 0)
 -    {
 -        // TODO
@@ -88,7 +79,17 @@ diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
 -        w = (static_cast<double>(getWidth()) / gl3context.width) * 2;
 -        h = (static_cast<double>(getHeight()) / gl3context.height) * -2;
 -    }
--
++    // corners in pixels, clockwise around the middle as in the OpenGL2 variant
++    const double w2 = getWidth() / 2.0, h2 = getHeight() / 2.0;
++    const double angle = pData->rotationAngle != 0 ? normValue * pData->rotationAngle * M_PI / 180.0 : 0.0;
++    const double c = std::cos(angle), sn = std::sin(angle);
++    const auto px = [&](const double x, const double y) {
++        return static_cast<GLfloat>((w2 + x * c - y * sn) / gl3context.width * 2 - 1);
++    };
++    const auto py = [&](const double x, const double y) {
++        return static_cast<GLfloat>((h2 + x * sn + y * c) / gl3context.height * -2 + 1);
++    };
+ 
      const GLfloat vertices[] = {
 -        x, y, x, y + h, x + w, y + h, x + w, y,
 +        px(-w2, -h2), py(-w2, -h2), px(-w2, h2), py(-w2, h2), px(w2, h2), py(w2, h2), px(w2, -h2), py(w2, -h2),
@@ -120,29 +121,39 @@ diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
  }
  
  void Window::PrivateData::endContext()
-diff --git a/dgl/src/Window.cpp b/dgl/src/Window.cpp
---- a/dgl/src/Window.cpp
-+++ b/dgl/src/Window.cpp
-@@ -524,13 +524,9 @@
- 
-     puglSetGeometryConstraints(pData->view, minimumWidth, minimumHeight, keepAspectRatio);
- 
-+    // UI::PrivateData::createNextWindow has scaled the window already: only the drawing has to follow
-     if (scaleFactor != 1.0 && automaticallyScale && resizeNowIfAutoScaling)
--    {
--        const Size<uint> size(getSize());
--
--        setSize(d_roundToUnsignedInt(size.getWidth() * scaleFactor),
--                d_roundToUnsignedInt(size.getHeight() * scaleFactor));
--    }
-+        pData->autoScaleFactor = scaleFactor;
- }
- 
- void Window::setTransientParent(const uintptr_t transientParentWindowHandle)
 diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
 --- a/dgl/src/pugl-extra/wasm.c
 +++ b/dgl/src/pugl-extra/wasm.c
-@@ -638,11 +638,12 @@
+@@ -7,6 +7,7 @@
+ #include "../pugl-upstream/src/internal.h"
+ #include "../pugl-upstream/src/platform.h"
+ 
++#include <math.h>
+ #include <stdio.h>
+ 
+ #include <emscripten/html5.h>
+@@ -96,19 +97,7 @@
+   const char* const className = view->world->strings[PUGL_CLASS_NAME];
+ 
+   if (!view->hints[PUGL_RESIZABLE]) {
+-    PuglArea size = puglGetSizeHint(view, PUGL_CURRENT_SIZE);
+-    if (!puglIsValidSize(size.width, size.height)) {
+-      size = puglGetSizeHint(view, PUGL_DEFAULT_SIZE);
+-    }
+-    EM_ASM({
+-      var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
+-      var width = parseInt($1 / window.devicePixelRatio);
+-      var height = parseInt($2 / window.devicePixelRatio);
+-      canvasWrapper.style.setProperty("min-width", width + 'px');
+-      canvasWrapper.style.setProperty("max-width", width + 'px');
+-      canvasWrapper.style.setProperty("min-height", height + 'px');
+-      canvasWrapper.style.setProperty("max-height", height + 'px');
+-    }, className, size.width, size.height);
++    // The page has the editor's size. A size from the cut off pixels would be smaller at some zoom levels
+   } else {
+     const PuglArea minSize = view->sizeHints[PUGL_MIN_SIZE];
+     if (puglIsValidArea(minSize)) {
+@@ -638,11 +627,12 @@
    const long canvasY = wheelEvent->mouse.canvasY;
  #else
    const char* const className = view->world->strings[PUGL_CLASS_NAME];
@@ -157,7 +168,7 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
      var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
      return canvasWrapper.getBoundingClientRect().y;
    }, className);
-@@ -650,18 +651,20 @@
+@@ -650,18 +640,20 @@
  
    PuglEvent event = {{PUGL_SCROLL, 0}};
    event.scroll.time  = wheelEvent->mouse.timestamp / 1e3;
@@ -185,3 +196,43 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
  
    return puglDispatchEventWithContext(view, &event) == PUGL_SUCCESS ? EM_TRUE : EM_FALSE;
  }
+@@ -706,13 +698,16 @@
+   PuglEvent event        = {{PUGL_CONFIGURE, 0}};
+   event.configure.x      = view->lastConfigure.x;
+   event.configure.y      = view->lastConfigure.y;
+-  event.configure.width  = width * scaleFactor;
+-  event.configure.height = height * scaleFactor;
++  // Rounded up: a cut off height makes DGL scale the picture down, which leaves a strip at the side
++  const int pixelWidth   = (int)ceil(width * scaleFactor - 0.001);
++  const int pixelHeight  = (int)ceil(height * scaleFactor - 0.001);
++  event.configure.width  = pixelWidth;
++  event.configure.height = pixelHeight;
+   puglDispatchEvent(view, &event);
+ 
+   emscripten_set_canvas_element_size(view->world->strings[PUGL_CLASS_NAME],
+-                                     width * scaleFactor,
+-                                     height * scaleFactor);
++                                     pixelWidth,
++                                     pixelHeight);
+ 
+ #ifdef __MOD_DEVICES__
+   if (isFullscreen) {
+diff --git a/dgl/src/Window.cpp b/dgl/src/Window.cpp
+--- a/dgl/src/Window.cpp
++++ b/dgl/src/Window.cpp
+@@ -524,13 +524,9 @@
+ 
+     puglSetGeometryConstraints(pData->view, minimumWidth, minimumHeight, keepAspectRatio);
+ 
++    // UI::PrivateData::createNextWindow has scaled the window already: only the drawing has to follow
+     if (scaleFactor != 1.0 && automaticallyScale && resizeNowIfAutoScaling)
+-    {
+-        const Size<uint> size(getSize());
+-
+-        setSize(d_roundToUnsignedInt(size.getWidth() * scaleFactor),
+-                d_roundToUnsignedInt(size.getHeight() * scaleFactor));
+-    }
++        pData->autoScaleFactor = scaleFactor;
+ }
+ 
+ void Window::setTransientParent(const uintptr_t transientParentWindowHandle)
