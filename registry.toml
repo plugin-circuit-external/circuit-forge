@@ -314,7 +314,7 @@ release = "v2.1.1"
 commit = "3cb88238fa"
 kloc = 86.5
 risks = ["threads", "url"]
-note = "the author forbids the name Fire for builds by others; half ported, waits for a new name or permission"
+note = "left out: its author doesn't allow the name for builds by others"
 
 [[plugin]]
 name = "Noise Repellent"
