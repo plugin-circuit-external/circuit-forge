@@ -176,13 +176,16 @@ async function followsHost(page) {
 
 // Drags over a grid until the module reports another parameter value. Returns the grid that did it, null if none.
 // The finer one is for editors that are mostly a drawing area, with a few small controls between the coarse one's points. It drags
-// down, for a control that is at its maximum already. The last one hardly moves: a click, for editors that start with nothing but
+// down, for a control that is at its maximum already. The fourth hardly moves: a click, for editors that start with nothing but
 // buttons enabled (Noise Repellent without a noise profile). The second clicks twice, for editors that start empty (ZL Equalizer
 // without a band); it comes before the finer ones, which hit more buttons whose panels cover the rest.
-const GRIDS = [{rows: 8, distance: -40}, {rows: 8, distance: 0, clicks: 2}, {rows: 24, distance: 40}, {rows: 24, distance: 0}]
+// The one with 48 columns is for editors that start with nothing but small buttons in a bar (ZL Splitter without a split).
+const GRIDS = [{rows: 8, distance: -40}, {rows: 8, distance: 0, clicks: 2}, {rows: 24, distance: 40}, {rows: 24, distance: 0},
+    {rows: 24, columns: 48, distance: 0}]
+const columnsOf = grid => grid.columns ?? 12
 
 async function dragAt(page, box, grid, row, column) {
-    const x = box.x + box.width * column / 12, y = box.y + box.height * row / grid.rows
+    const x = box.x + box.width * column / columnsOf(grid), y = box.y + box.height * row / grid.rows
     if (grid.clicks) return page.mouse.click(x, y, {clickCount: grid.clicks})
     await page.mouse.move(x, y)
     await page.mouse.down()
@@ -197,7 +200,7 @@ async function dragSomething(page) {
     const values = () => inputs(page)
     const before = await values(), box = await page.locator("#plugin").boundingBox()
     if (!box) return null
-    for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < 12; column++) {
+    for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < columnsOf(grid); column++) {
         await dragAt(page, box, grid, row, column)
         await page.waitForTimeout(150)
         if (await values() !== before) return grid
@@ -226,17 +229,16 @@ async function dragAndRestore(page) {
     return {grid, problem: await values() === before ? null : "loading the saved state with the editor open didn't bring the parameters back"}
 }
 
-// Gives the plugin a sine as input as soon as window.testSound is called or set
+// Gives the plugin a sine as input after window.testSound(true), until window.testSound(false)
 const soundInput = () => {
     const Node = window.AudioWorkletNode
     window.AudioWorkletNode = class extends Node {
         constructor(context, name, options) {
             super(context, name, {...options, numberOfInputs: 1})
-            window.testSound = () => {
-                const sine = new OscillatorNode(context, {frequency: 1000}), gain = new GainNode(context, {gain: 0.5})
-                sine.connect(gain).connect(this)
-                sine.start()
-            }
+            const sine = new OscillatorNode(context, {frequency: 1000}), gain = new GainNode(context, {gain: 0})
+            sine.connect(gain).connect(this)
+            sine.start()
+            window.testSound = on => gain.gain.value = on ? 0.5 : 0
         }
     }
 }
@@ -250,19 +252,34 @@ async function checkDisplay(page) {
         await page.waitForTimeout(1000)
     }
     const picture = () => page.locator("#plugin").screenshot({timeout: 90000})
-    await page.waitForTimeout(3000)
-    const silent = await picture()
-    await page.waitForTimeout(1000)
-    if (!silent.equals(await picture())) problems.push("the display moves in silence, so nothing can tell whether it shows the sound")
-    await page.evaluate(() => typeof window.testSound === "function" ? window.testSound() : window.testSound = true)
-    await page.waitForTimeout(3000)
-    if (silent.equals(await picture())) problems.push("the editor doesn't show the sound")
+    // Until it is as wanted, however slow the computer is. Returns the last picture, null if that never came
+    const pictureThat = async wanted => {
+        const started = Date.now()
+        for (let last = await picture(); Date.now() - started < 60000;) {
+            await page.waitForTimeout(1000)
+            const now = await picture()
+            if (wanted(now, last)) return now
+            last = now
+        }
+        return null
+    }
+    const sound = on => page.evaluate(on => typeof window.testSound === "function" ? window.testSound(on) : window.testSound = on, on)
+    const silent = await pictureThat((now, last) => now.equals(last))
+    if (!silent) problems.push("the display moves in silence, so nothing can tell whether it shows the sound")
+    else {
+        await sound(true)
+        if (!await pictureThat(now => !now.equals(silent))) problems.push("the editor doesn't show the sound")
+        await page.waitForTimeout(3000)
+        const loud = await picture()
+        await sound(false)
+        if (!await pictureThat(now => !now.equals(loud))) problems.push("the editor doesn't show that the sound has ended")
+    }
 
     if (before) {
         await page.locator("#saveState").click()
         await page.waitForFunction(() => /^save/.test(document.getElementById("stateInfo").textContent), null, {timeout: 20000})
         const box = await page.locator("#plugin").boundingBox()
-        for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < 12; column += 2) await dragAt(page, box, grid, row, column)
+        for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < columnsOf(grid); column += 2) await dragAt(page, box, grid, row, column)
         await page.waitForTimeout(1000)
         if (await values() !== before) problems.push("metadata.json says displayOnly, but dragging in the editor changes a parameter")
         await followsHost(page) // changes the parameters
@@ -310,7 +327,10 @@ async function dragMap(browser, index, density, grid, points, giveUp) {
 
 // An editor that mixes up pixels and points draws well at density 2, but the mouse hits something else
 async function sameAtDensity2(browser, index, grid) {
-    const points = grid => Array.from({length: (grid.rows - 1) * 11}, (_, i) => [Math.floor(i / 11) + 1, i % 11 + 1])
+    const points = grid => {
+        const across = columnsOf(grid) - 1
+        return Array.from({length: (grid.rows - 1) * across}, (_, i) => [Math.floor(i / across) + 1, i % across + 1])
+    }
     let first = await dragMap(browser, index, 1, grid, points(grid), 30)
     if (!first.map.size) // only a finer grid may hit small controls at the bottom
         first = await dragMap(browser, index, 1, grid, points(grid).reverse(), 30)
