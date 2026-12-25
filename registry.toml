@@ -56,14 +56,14 @@ upstream = "https://github.com/asb2m10/dexed"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "instrument"
-wave = "trial"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 3735
 release = "v1.1.1"
 commit = "c314161a25"
 kloc = 14.7
 risks = ["url"]
-note = "DX7 cartridges are files; MTS-ESP and tuning UI"
+note = "compared with the original engine bit for bit; the original's cartridges have no licence and are left out"
 
 [[plugin]]
 name = "Odin 2"
@@ -86,13 +86,13 @@ upstream = "https://github.com/cvde/RoomReverb"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "trial"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 150
 release = "v1.4.1"
 commit = "11f2de0250"
 kloc = 3.2
-note = "small, no risks found"
+note = "engine unchanged"
 
 [[plugin]]
 name = "Dragonfly Reverb"
