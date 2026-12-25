@@ -278,7 +278,7 @@ license = "AGPL-3.0"
 framework = "juce-cmake"
 type = "effect"
 wave = "1"
-status = "candidate"
+status = "porting"
 stars = 1124
 release = "1.4.2"
 commit = "0d20174a53"
@@ -320,12 +320,13 @@ upstream = "https://github.com/lucianodato/noise-repellent"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 587
 release = "v0.5.0"
 commit = "cf720c1a72"
 kloc = 6.0
+note = "the smoothing methods NLM and BM3D can crackle, they run without worker threads"
 
 [[plugin]]
 name = "PeakEater"
