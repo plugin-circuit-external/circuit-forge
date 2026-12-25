@@ -9,6 +9,9 @@
 // without one, where Firefox starts no audio: a timer then takes the place of the sound card. NO_GPU=1 for Windows without a graphics card: Firefox then draws WebGL in
 // software (WARP) instead of refusing it.
 //
+// A bundle whose metadata.json says "displayOnly" (display_only in wclap/port.toml) has an editor without controls, such as a spectrogram. There
+// no drag may change a parameter, loading a state has to take back what the host has changed, and the editor has to show a sound.
+//
 // Not covered: meters that stand still, menus.
 import {existsSync, mkdirSync, readFileSync} from "fs"
 import {createServer} from "http"
@@ -18,6 +21,7 @@ import * as playwright from "playwright"
 
 const bundle = resolve(process.argv[2]), shots = process.argv[3]
 const forge = join(dirname(fileURLToPath(import.meta.url)), "../..")
+const metadata = join(bundle, "metadata.json"), displayOnly = existsSync(metadata) && JSON.parse(readFileSync(metadata, "utf8")).displayOnly === true
 if (shots) mkdirSync(shots, {recursive: true})
 
 const TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm",
@@ -129,7 +133,8 @@ const timerAudio = worklet => {
                 if (this.state !== "running" || !processor) return
                 const due = Math.floor((performance.now() - started) / 1000 * RATE / BLOCK)
                 blocks = Math.max(blocks, due - 40) // behind by more than 0.1 s: skip, as a sound card would
-                for (; blocks < due; blocks++) processor.process([], [[new Float32Array(BLOCK), new Float32Array(BLOCK)]])
+                const sine = window.testSound && new Float32Array(BLOCK).map((_, i) => 0.5 * Math.sin(i * Math.PI / 32))
+                for (; blocks < due; blocks++) processor.process(sine ? [[sine, sine]] : [], [[new Float32Array(BLOCK), new Float32Array(BLOCK)]])
             }, 10)
         }
     }
@@ -219,6 +224,55 @@ async function dragAndRestore(page) {
     }
     await page.waitForTimeout(1000) // for the editor to fail
     return {grid, problem: await values() === before ? null : "loading the saved state with the editor open didn't bring the parameters back"}
+}
+
+// Gives the plugin a sine as input as soon as window.testSound is called or set
+const soundInput = () => {
+    const Node = window.AudioWorkletNode
+    window.AudioWorkletNode = class extends Node {
+        constructor(context, name, options) {
+            super(context, name, {...options, numberOfInputs: 1})
+            window.testSound = () => {
+                const sine = new OscillatorNode(context, {frequency: 1000}), gain = new GainNode(context, {gain: 0.5})
+                sine.connect(gain).connect(this)
+                sine.start()
+            }
+        }
+    }
+}
+
+// The editor of a plugin that only shows something. Returns what went wrong
+async function checkDisplay(page) {
+    const problems = [], values = () => page.locator("#params").innerText(), before = await values()
+    const audio = page.locator("#audio")
+    for (let i = 0; i < 5 && !/^Audio on/.test(await audio.innerText()); i++) {
+        await audio.click()
+        await page.waitForTimeout(1000)
+    }
+    const picture = () => page.locator("#plugin").screenshot({timeout: 90000})
+    await page.waitForTimeout(3000)
+    const silent = await picture()
+    await page.waitForTimeout(1000)
+    if (!silent.equals(await picture())) problems.push("the display moves in silence, so nothing can tell whether it shows the sound")
+    await page.evaluate(() => typeof window.testSound === "function" ? window.testSound() : window.testSound = true)
+    await page.waitForTimeout(3000)
+    if (silent.equals(await picture())) problems.push("the editor doesn't show the sound")
+
+    if (before) {
+        await page.locator("#saveState").click()
+        await page.waitForFunction(() => /^save/.test(document.getElementById("stateInfo").textContent), null, {timeout: 20000})
+        const box = await page.locator("#plugin").boundingBox()
+        for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < 12; column += 2) await dragAt(page, box, grid, row, column)
+        await page.waitForTimeout(1000)
+        if (await values() !== before) problems.push("metadata.json says displayOnly, but dragging in the editor changes a parameter")
+        await followsHost(page) // changes the parameters
+        if (await values() === before) problems.push("the host's changes don't arrive")
+        await page.locator("#loadState").click()
+        for (let i = 0; i < 20 && await values() !== before; i++) await page.waitForTimeout(250)
+        await page.waitForTimeout(1000)
+        if (await values() !== before) problems.push("loading the saved state with the editor open didn't bring the parameters back")
+    }
+    return problems
 }
 
 // Which parameters does each of these points of a grid change? Stops after a minute, or after `giveUp` seconds
@@ -328,6 +382,7 @@ async function checkPlugin(name, browser, index) {
         const page = await browser.newPage({viewport: VIEWPORT})
         await sameScreen(page)
         if (process.env.NO_SOUND_CARD && name === "firefox") await page.addInitScript(timerAudio, worklet)
+        else if (displayOnly) await page.addInitScript(soundInput)
         page.on("pageerror", e => failures.push(`page error: ${e}`))
         page.on("console", m => /\[webclap-ui\]|host ERROR/.test(m.text()) && failures.push(m.text().slice(0, 200)))
         // Whatever such a call should have drawn is missing, which the rest of the check may not notice
@@ -347,12 +402,16 @@ async function checkPlugin(name, browser, index) {
         }
         if (!drawn) failures.push("the editor is blank")
         ;(pictures[index] ??= {})[name] = png
-        const {grid, problem} = await dragAndRestore(page)
+        const {grid, problem} = displayOnly ? {} : await dragAndRestore(page)
         if (problem) failures.push(problem)
+        if (displayOnly) {
+            failures.push(...await checkDisplay(page))
+            sound.note = "display only: no controls to drag"
+        }
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
         if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()
-        if (sound.params && name === "chromium" && !process.env.BROWSERS) {
+        if (sound.params && !displayOnly && name === "chromium" && !process.env.BROWSERS) {
             const {same, of} = sound.density = await sameAtDensity2(browser, index, grid || GRIDS[0])
             if (!of) failures.push("the drags at pixel density 1 and 2 changed no parameter")
             else if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same parameters`)

@@ -59,6 +59,7 @@
         }
       }
     },
+    "displayOnly": {"description": "The editor only shows something, nothing in it changes a parameter", "const": true},
     "thirdParty": {
       "description": "Everything else in the bundle: libraries, fonts, artwork, samples, the compilers' runtime",
       "type": "array",

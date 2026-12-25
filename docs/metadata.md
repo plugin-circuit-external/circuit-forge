@@ -47,6 +47,9 @@ notice = ["libs/lua/src/lua.h:420-441"]    # a file, lines of it, or kit:license
 `version = "1.0.0"` before the first `[…]` is for a port of a commit that is newer than the original's last tag and declares a version
 of its own. Otherwise the tag counts.
 
+`display_only = true` is for a plugin whose editor has no controls at all, such as a spectrogram, natively too. The check then doesn't
+look for something to drag. Instead no drag may change a parameter, and the editor has to show a sound it gets.
+
 A port with several bundles has a `[bundle.<name>]` for each, with what differs there: usually `title` and `description`.
 
 `notice` of a source file without lines takes its first comment. Without `notice`, the entry only corrects the name, licence

@@ -303,6 +303,12 @@ def main():
             text = file.read_text(errors="replace").strip()
             components.append({"name": "DejaVu Sans", "kind": "font", "license": "Bitstream-Vera AND LicenseRef-Public-Domain", "copyright": copyrights(text),
                                "url": "https://dejavu-fonts.github.io", "text": text})
+    # A few lines inside of other libraries, with a notice of their own that those libraries' licence files leave out
+    if any(path.name in ("fontstash.h", "json.hpp", "serializer.hpp", "filesystem.hpp") and "hoehrmann" in path.read_text(errors="replace").lower()
+           for paths in folders.values() for path in paths):
+        text = (FORGE / "licenses/utf8-decoder.txt").read_text().strip()
+        components.append({"name": "Flexible and Economical UTF-8 Decoder", "kind": "library", "license": "MIT", "copyright": copyrights(text),
+                           "url": "https://bjoern.hoehrmann.de/utf-8/decoder/dfa/", "text": text})
     for item in sorted(runtime):
         text = "\n\n".join(file.read_text().strip() for file in RUNTIME[item]["files"])
         components.append({"name": item, "kind": "runtime", "copyright": copyrights(text), "text": text,
@@ -362,6 +368,7 @@ def main():
         "$schema": json.loads(SCHEMA.read_text())["$id"], "schemaVersion": 1, "name": name, "title": config["title"], "version": version,
         "description": config["description"], **({"homepage": config["homepage"]} if "homepage" in config else {}), "authors": config["authors"],
         "license": config["license"], "bundleLicense": combined([config["license"], *(c["license"] for c in components)]), "licenseFiles": licences + ["THIRD-PARTY.txt"],
+        **({"displayOnly": True} if config.get("display_only") else {}),
         **({} if closed else {"source": source}),
         **({} if not upstream else {"upstream": {"repository": upstream["repository"], "commit": upstream["commit"],
                      **({} if not re.search(r"\.webclap", version) else {"version": re.sub(r"\.webclap.*", "", version)}), "changes": upstream["changes"]}}),
