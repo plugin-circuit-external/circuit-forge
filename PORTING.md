@@ -120,6 +120,8 @@ take the next one.
 | It builds here, but a file is missing in CI | The original's `.gitignore` covers it: `git status --ignored`, then `git add -f` |
 | Sidechain or more outputs are missing | Buses the plugin turns on by default are there. For others set `enableAllBuses` in `PluginInfo`, but only if the plugin has a setting for the sidechain: hosts connect silence to one nobody uses |
 | MIDI output | Works for messages of up to 3 bytes, with `JucePlugin_ProducesMidiOutput=1` and `producesMidi()`. There is no sysex, in or out: say so in the notes, and don't let the plugin build messages nobody gets |
+| The user's presets or other files are gone after reopening the editor | The module has to keep them: `wclap_juce/file_sync.h`, one `FileSync` in each half. It takes any name inside the folder; don't write your own with a list of allowed names |
+| Importing a preset file | Check that it is one before copying it or changing anything. Make its name legal (`File::createLegalFileName`), its extension lower case, and use that one name for file, menu and state |
 | Links to web pages | They open in a new tab (`URL::launchInDefaultBrowser`). A native host's webview may ignore that. Files and folders can't be opened |
 | Something follows the host's tempo | "Transport plays" on the test page, or `{type: "transport", tempo: 120}` to its host. Try it stopped, playing and without any |
 | Settings saved in the editor are lost | The editor's files live in memory until it closes. Say so in the notes; what a session needs belongs in the state |
