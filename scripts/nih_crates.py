@@ -153,10 +153,14 @@ def main():
             shutil.copytree(cache / folder, work / folder)
             apply_patch(name, work / folder)
         crates = {tomllib.loads(m.read_text()).get("package", {}).get("name"): m.parent for m in (work / folder).rglob("Cargo.toml")}
+        # A framework folder with its own version of one of these crates: it goes where the others look for it
+        for crate in ours & crates.keys():
+            if (work / crate).exists():
+                shutil.rmtree(crates[crate])
+                (work / crate).rename(crates[crate])
         registry = "crates-io" if not repository else re.match(r"git\+([^?#]+)", source).group(1)
         patched = overrides.setdefault(registry, {})
-        # A framework folder with its own version of one of these crates
-        patched.update({crate: out / "crates" / crate for crate in ours & crates.keys()})
+        patched.update({crate: out / "crates" / crates[crate].relative_to(work) for crate in ours & crates.keys()})
         patched[package["name"]] = out / "crates" / crates[package["name"]].relative_to(work)
 
     update(work, out / "crates")
@@ -182,7 +186,10 @@ def main():
         subprocess.run([str(cargo), "metadata", "--format-version", "1", "--manifest-path", str(out / "port/Cargo.toml")],
                        stdout=subprocess.DEVNULL, check=True)
         allowed = {(p["name"], p["version"], p.get("checksum")) for p in packages}
-        for package in tomllib.loads(lock.read_text())["package"]:
+        result = tomllib.loads(lock.read_text())
+        if unused := [package["name"] for package in result.get("patch", {}).get("unused", [])]:
+            fail(f"Cargo doesn't use the patched {', '.join(unused)}")
+        for package in result["package"]:
             if "source" in package and (package["name"], package["version"], package.get("checksum")) not in allowed:
                 fail(f"{package['name']} {package['version']} isn't in the original's Cargo.lock")
         fingerprint.write_text(now)

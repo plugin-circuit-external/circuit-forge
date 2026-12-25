@@ -3,8 +3,8 @@
 NIH-plug plugins (Rust) build as WCLAPs with their own VIZIA editor, which draws through femtovg on WebGL 2 in the page. Read
 [PORTING.md](../PORTING.md) first, this is only what is special about them.
 
-Tried with one plugin, Polarity SC Dark (`plugin-circuit-external/polarity-sc-dark`, a vendored NIH-plug, VIZIA `patched-2024-05-06`), in
-Chromium, WebKit and Firefox on macOS. egui and iced editors, plugins without an editor, MIDI and polyphonic modulation are **untested**.
+Tried with two plugins, Polarity SC Dark (`plugin-circuit-external/polarity-sc-dark`) and Spectrata, both with a vendored NIH-plug and VIZIA
+`patched-2024-05-06`, in Chromium, WebKit and Firefox on macOS. egui and iced editors, plugins without an editor, MIDI and polyphonic modulation are **untested**.
 
 | Part | What it does |
 | --- | --- |
@@ -55,6 +55,7 @@ an enum. Loading doesn't wait for `process()`, as in the original: a parameter r
 
 | In the plugin | In the page |
 | --- | --- |
+| `std::time::Instant` in what VIZIA gets, as for `schedule_emit()` | VIZIA's own `Instant`, from `nih_plug_vizia::vizia::prelude`. In a page it is another type |
 | `thread::spawn`, `sleep` or a wait in an editor's event | There is one thread and it must not wait: `page::every_frame()`. `cx.spawn` runs its closure at once |
 | `rfd::FileDialog` to save under a new name | `page::ask_file_name()`, which refuses illegal names and says when a file would be replaced |
 | `rfd::FileDialog` to export | `page::save_file()`, a download |
@@ -80,7 +81,11 @@ an enum. Loading doesn't wait for `process()`, as in the original: a parameter r
 ## Another version
 
 If a patch doesn't fit, configuring stops. Apply it by hand to a copy and save the result as `patches/rust/<name>-<anything>.patch`: the first that
-fits completely is taken. Spectrata needs this for `nih_plug` (one hunk in `wrapper.rs`) and for another `baseview` revision.
+fits completely is taken. `nih_plug-locked-buffers.patch` is that for Spectrata, whose `process()` locks the plugin before it makes the buffers. A change
+to one of the two belongs in the other, too.
+
+A plugin's framework folder can have its own version of a crate from VIZIA's repository, as Spectrata's `vizia_baseview`. It takes the place of the one in
+the repository. The build stops if Cargo leaves a patched crate unused.
 
 ## Limits
 

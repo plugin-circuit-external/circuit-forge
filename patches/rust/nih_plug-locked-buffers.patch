@@ -1,0 +1,384 @@
+diff --git a/src/params/float.rs b/src/params/float.rs
+index 83cb8fd..ff7fc13 100644
+--- a/src/params/float.rs
++++ b/src/params/float.rs
+@@ -203,6 +203,25 @@ impl Param for FloatParam {
+     }
+ }
+ 
++impl FloatParam {
++    /// What to set for a value from a saved state, which can be anything: the nearest one within the
++    /// range, or `None` if it isn't a finite number. Values that the parameter can have by itself stay
++    /// the same, also where rounding puts the end of the range slightly outside of it.
++    pub(crate) fn plain_value_from_state(&self, plain: f32) -> Option<f32> {
++        if !plain.is_finite() {
++            return None;
++        }
++
++        let is_own_value = plain == self.default
++            || plain == self.preview_plain(self.preview_normalized(plain));
++        Some(if is_own_value {
++            plain
++        } else {
++            self.range.clamp(plain)
++        })
++    }
++}
++
+ impl ParamMut for FloatParam {
+     fn set_plain_value(&self, plain: Self::Plain) -> bool {
+         let unmodulated_value = plain;
+@@ -437,3 +456,49 @@ fn decimals_from_step_size(step_size: f32) -> usize {
+ 
+     num_digits as usize
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn values_from_a_state() {
++        static RANGE: FloatRange = FloatRange::Linear { min: -1.0, max: 2.0 };
++        for range in [RANGE, FloatRange::Reversed(&RANGE)] {
++            let param = FloatParam::new("Test", 0.0, range);
++            for (value, expected) in [
++                (0.3, Some(0.3)),
++                (-1.0, Some(-1.0)),
++                (2.0, Some(2.0)),
++                (2.1, Some(2.0)),
++                (-1e30, Some(-1.0)),
++                (f32::INFINITY, None),
++                (f32::NEG_INFINITY, None),
++                (f32::NAN, None),
++            ] {
++                assert_eq!(param.plain_value_from_state(value), expected);
++            }
++        }
++    }
++
++    /// Rounding puts the ends of some ranges outside of them, and those values are in valid states
++    #[test]
++    fn own_values_from_a_state_stay_the_same() {
++        let mut outside = 0;
++        for i in 1..2000 {
++            let (min, max) = (i as f32 * -0.0137, i as f32 * 0.0731);
++            for range in [
++                FloatRange::Linear { min, max },
++                FloatRange::Skewed { min, max, factor: 0.3 },
++            ] {
++                let param = FloatParam::new("Test", max, range);
++                for n in 0..=20 {
++                    let value = param.preview_plain(n as f32 / 20.0);
++                    outside += (value < min || value > max) as usize;
++                    assert_eq!(param.plain_value_from_state(value), Some(value));
++                }
++            }
++        }
++        assert!(outside > 0);
++    }
++}
+diff --git a/src/params/integer.rs b/src/params/integer.rs
+index 2ae174c..b5e664b 100644
+--- a/src/params/integer.rs
++++ b/src/params/integer.rs
+@@ -183,6 +183,14 @@ impl Param for IntParam {
+     }
+ }
+ 
++impl IntParam {
++    /// What to set for a value from a saved state, which can be anything: the nearest one within the
++    /// range.
++    pub(crate) fn plain_value_from_state(&self, plain: i32) -> i32 {
++        self.range.clamp(plain)
++    }
++}
++
+ impl ParamMut for IntParam {
+     fn set_plain_value(&self, plain: Self::Plain) -> bool {
+         let unmodulated_value = plain;
+@@ -388,3 +396,19 @@ impl IntParam {
+         self
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn values_from_a_state() {
++        static RANGE: IntRange = IntRange::Linear { min: 6, max: 15 };
++        for range in [RANGE, IntRange::Reversed(&RANGE)] {
++            let param = IntParam::new("Test", 11, range);
++            for (value, expected) in [(6, 6), (11, 11), (15, 15), (16, 15), (i32::MAX, 15), (i32::MIN, 6)] {
++                assert_eq!(param.plain_value_from_state(value), expected);
++            }
++        }
++    }
++}
+diff --git a/src/params/range.rs b/src/params/range.rs
+index 414b8b8..2d26c7c 100644
+--- a/src/params/range.rs
++++ b/src/params/range.rs
+@@ -196,6 +196,16 @@ impl FloatRange {
+         }
+     }
+ 
++    /// The nearest value within the range.
++    pub(super) fn clamp(&self, plain: f32) -> f32 {
++        match self {
++            FloatRange::Linear { min, max }
++            | FloatRange::Skewed { min, max, .. }
++            | FloatRange::SymmetricalSkewed { min, max, .. } => plain.clamp(*min, *max),
++            FloatRange::Reversed(range) => range.clamp(plain),
++        }
++    }
++
+     /// Emits debug assertions to make sure that range minima are always less than the maxima and
+     /// that they are not equal.
+     pub(super) fn assert_validity(&self) {
+@@ -269,6 +279,14 @@ impl IntRange {
+         }
+     }
+ 
++    /// The nearest value within the range.
++    pub(super) fn clamp(&self, plain: i32) -> i32 {
++        match self {
++            IntRange::Linear { min, max } => plain.clamp(*min, *max),
++            IntRange::Reversed(range) => range.clamp(plain),
++        }
++    }
++
+     /// Emits debug assertions to make sure that range minima are always less than the maxima and
+     /// that they are not equal.
+     pub(super) fn assert_validity(&self) {
+diff --git a/src/wrapper/clap.rs b/src/wrapper/clap.rs
+index 8ef4b2a..ee7e6b2 100644
+--- a/src/wrapper/clap.rs
++++ b/src/wrapper/clap.rs
+@@ -130,7 +130,7 @@ macro_rules! nih_export_clap {
+         }
+ 
+         /// The CLAP plugin's entry point.
+-        #[no_mangle]
++        #[cfg_attr(not(target_family = "wasm"), no_mangle)]
+         #[used]
+         pub static clap_entry: $crate::wrapper::clap::clap_plugin_entry =
+             $crate::wrapper::clap::clap_plugin_entry {
+@@ -139,5 +139,12 @@ macro_rules! nih_export_clap {
+                 deinit: Some(self::clap::deinit),
+                 get_factory: Some(self::clap::get_factory),
+             };
++
++        /// In WebAssembly circuit-forge's wrapper has the entry point and passes calls on to this one.
++        #[cfg(target_family = "wasm")]
++        #[no_mangle]
++        pub extern "C" fn nih_plug_clap_entry() -> *const $crate::wrapper::clap::clap_plugin_entry {
++            &clap_entry
++        }
+     };
+ }
+diff --git a/src/wrapper/clap/wrapper.rs b/src/wrapper/clap/wrapper.rs
+index 07d6954..d50911c 100644
+--- a/src/wrapper/clap/wrapper.rs
++++ b/src/wrapper/clap/wrapper.rs
+@@ -63,7 +63,7 @@ use clap_sys::stream::{clap_istream, clap_ostream};
+ use crossbeam::atomic::AtomicCell;
+ use crossbeam::channel::{self, SendTimeoutError};
+ use crossbeam::queue::ArrayQueue;
+-use parking_lot::Mutex;
++use parking_lot::{Mutex, MutexGuard};
+ use std::any::Any;
+ use std::borrow::Borrow;
+ use std::collections::{HashMap, HashSet, VecDeque};
+@@ -335,6 +335,20 @@ impl<P: ClapPlugin> EventLoop<Task<P>, Wrapper<P>> for Wrapper<P> {
+         }
+     }
+ 
++    #[cfg(target_family = "wasm")]
++    fn schedule_background(&self, task: Task<P>) -> bool {
++        // A web page may not be able to start threads: the host's main thread does the work. Never at once, as
++        // the caller may hold a lock the task needs.
++        let success = self.tasks.push(task).is_ok();
++        if success {
++            let host = &self.host_callback;
++            unsafe_clap_call! { host=>request_callback(&**host) };
++        }
++
++        success
++    }
++
++    #[cfg(not(target_family = "wasm"))]
+     fn schedule_background(&self, task: Task<P>) -> bool {
+         self.background_thread
+             .borrow()
+@@ -721,12 +735,40 @@ impl<P: ClapPlugin> Wrapper<P> {
+             .map(Mutex::new);
+ 
+         // Same with the background thread
+-        *wrapper.background_thread.borrow_mut() =
+-            Some(BackgroundThread::get_or_create(Arc::downgrade(&wrapper)));
++        #[cfg(not(target_family = "wasm"))]
++        {
++            *wrapper.background_thread.borrow_mut() =
++                Some(BackgroundThread::get_or_create(Arc::downgrade(&wrapper)));
++        }
+ 
+         wrapper
+     }
+ 
++    /// Lock the plugin outside of the process call.
++    fn lock_plugin(&self) -> MutexGuard<'_, P> {
++        // `parking_lot` can't wait on WebAssembly, it panics
++        #[cfg(target_family = "wasm")]
++        loop {
++            if let Some(plugin) = self.plugin.try_lock() {
++                return plugin;
++            }
++            thread::sleep(Duration::from_micros(100));
++        }
++
++        #[cfg(not(target_family = "wasm"))]
++        self.plugin.lock()
++    }
++
++    /// Lock the plugin in the process call. The audio thread of a browser is not allowed to wait: `None` while the main
++    /// thread reinitializes the plugin after loading state.
++    fn lock_plugin_for_process(&self) -> Option<MutexGuard<'_, P>> {
++        #[cfg(target_family = "wasm")]
++        return self.plugin.try_lock();
++
++        #[cfg(not(target_family = "wasm"))]
++        Some(self.plugin.lock())
++    }
++
+     fn make_gui_context(self: Arc<Self>) -> Arc<WrapperGuiContext<P>> {
+         Arc::new(WrapperGuiContext {
+             wrapper: self,
+@@ -1810,7 +1852,7 @@ impl<P: ClapPlugin> Wrapper<P> {
+         if let Some(buffer_config) = buffer_config {
+             // NOTE: This needs to be dropped after the `plugin` lock to avoid deadlocks
+             let mut init_context = self.make_init_context();
+-            let mut plugin = self.plugin.lock();
++            let mut plugin = self.lock_plugin();
+ 
+             // See above
+             success = permit_alloc(|| {
+@@ -1895,7 +1937,7 @@ impl<P: ClapPlugin> Wrapper<P> {
+ 
+         // NOTE: This needs to be dropped after the `plugin` lock to avoid deadlocks
+         let mut init_context = wrapper.make_init_context();
+-        let mut plugin = wrapper.plugin.lock();
++        let mut plugin = wrapper.lock_plugin();
+         if plugin.initialize(&audio_io_layout, &buffer_config, &mut init_context) {
+             // NOTE: `Plugin::reset()` is called in `clap_plugin::start_processing()` instead of in
+             //       this function
+@@ -1918,7 +1960,7 @@ impl<P: ClapPlugin> Wrapper<P> {
+         check_null_ptr!((), plugin, (*plugin).plugin_data);
+         let wrapper = &*((*plugin).plugin_data as *const Self);
+ 
+-        wrapper.plugin.lock().deactivate();
++        wrapper.lock_plugin().deactivate();
+     }
+ 
+     unsafe extern "C" fn start_processing(plugin: *const clap_plugin) -> bool {
+@@ -1933,7 +1975,12 @@ impl<P: ClapPlugin> Wrapper<P> {
+ 
+         // To be consistent with the VST3 wrapper, we'll also reset the buffers here in addition to
+         // the dedicated `reset()` function.
+-        process_wrapper(|| wrapper.plugin.lock().reset());
++        process_wrapper(|| {
++            // Reinitializing resets as well
++            if let Some(mut plugin) = wrapper.lock_plugin_for_process() {
++                plugin.reset();
++            }
++        });
+ 
+         true
+     }
+@@ -1949,7 +1996,12 @@ impl<P: ClapPlugin> Wrapper<P> {
+         check_null_ptr!((), plugin, (*plugin).plugin_data);
+         let wrapper = &*((*plugin).plugin_data as *const Self);
+ 
+-        process_wrapper(|| wrapper.plugin.lock().reset());
++        process_wrapper(|| {
++            // Reinitializing resets as well
++            if let Some(mut plugin) = wrapper.lock_plugin_for_process() {
++                plugin.reset();
++            }
++        });
+     }
+ 
+     unsafe extern "C" fn process(
+@@ -2043,7 +2095,7 @@ impl<P: ClapPlugin> Wrapper<P> {
+                 // Activation also locks the plugin before replacing the buffer manager. Keep that
+                 // lock ordering here so activation cannot race with the gap between borrowing the
+                 // buffer manager and calling `Plugin::process()`.
+-                let mut plugin = wrapper.plugin.lock();
++                let mut plugin = wrapper.lock_plugin_for_process();
+ 
+                 // The buffer manager preallocated buffer slices for all the IO and storage for any
+                 // axuiliary inputs.
+@@ -2252,10 +2304,25 @@ impl<P: ClapPlugin> Wrapper<P> {
+                         inputs: buffers.aux_inputs,
+                         outputs: buffers.aux_outputs,
+                     };
+-                    let mut context = wrapper.make_process_context(transport);
+-                    let result = plugin.process(buffers.main_buffer, &mut aux, &mut context);
+-                    wrapper.last_process_status.store(result);
+-                    result
++                    match plugin.as_mut() {
++                        Some(plugin) => {
++                            let mut context = wrapper.make_process_context(transport);
++                            let result =
++                                plugin.process(buffers.main_buffer, &mut aux, &mut context);
++                            wrapper.last_process_status.store(result);
++                            result
++                        }
++                        None => {
++                            for buffer in
++                                std::iter::once(buffers.main_buffer).chain(aux.outputs.iter_mut())
++                            {
++                                for channel in buffer.as_slice() {
++                                    channel.fill(0.0);
++                                }
++                            }
++                            ProcessStatus::Normal
++                        }
++                    }
+                 } else {
+                     ProcessStatus::Normal
+                 };
+diff --git a/src/wrapper/state.rs b/src/wrapper/state.rs
+index 62b166a..0d8aa3d 100644
+--- a/src/wrapper/state.rs
++++ b/src/wrapper/state.rs
+@@ -191,11 +191,14 @@ pub(crate) unsafe fn deserialize_object<P: Plugin>(
+         };
+ 
+         match (param_ptr, param_value) {
++            // A damaged state can contain any number, and plugins rely on the parameters' ranges
+             (ParamPtr::FloatParam(p), ParamValue::F32(v)) => {
+-                (*p).set_plain_value(*v);
++                if let Some(v) = (*p).plain_value_from_state(*v) {
++                    (*p).set_plain_value(v);
++                }
+             }
+             (ParamPtr::IntParam(p), ParamValue::I32(v)) => {
+-                (*p).set_plain_value(*v);
++                (*p).set_plain_value((*p).plain_value_from_state(*v));
+             }
+             (ParamPtr::BoolParam(p), ParamValue::Bool(v)) => {
+                 (*p).set_plain_value(*v);
+@@ -204,7 +207,9 @@ pub(crate) unsafe fn deserialize_object<P: Plugin>(
+             // same as the discriminator), or a custom set stable string ID. The latter allows the
+             // variants to be reordered.
+             (ParamPtr::EnumParam(p), ParamValue::I32(variant_idx)) => {
+-                (*p).set_plain_value(*variant_idx);
++                if (0..(*p).len() as i32).contains(variant_idx) {
++                    (*p).set_plain_value(*variant_idx);
++                }
+             }
+             (ParamPtr::EnumParam(p), ParamValue::String(id)) => {
+                 let deserialized_enum = (*p).set_from_id(id);
