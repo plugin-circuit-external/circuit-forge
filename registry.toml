@@ -640,13 +640,14 @@ upstream = "https://github.com/ZL-Audio/ZLLimiter"
 license = "AGPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 45
 release = "0.1.0"
-commit = "d4a3950d6c"
+commit = "370b859292"
 kloc = 21.8
 risks = ["threads", "inline-asm"]
+note = "the name stands in place of the logos"
 
 [[plugin]]
 name = "ZL Loudness Match"
