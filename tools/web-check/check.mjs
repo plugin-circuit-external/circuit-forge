@@ -172,18 +172,24 @@ async function followsHost(page) {
 // Drags over a grid until the module reports another parameter value. Returns the grid that did it, null if none.
 // The finer one is for editors that are mostly a drawing area, with a few small controls between the coarse one's points. It drags
 // down, for a control that is at its maximum already. The last one hardly moves: a click, for editors that start with nothing but
-// buttons enabled (Noise Repellent without a noise profile).
-const GRIDS = [{rows: 8, distance: -40}, {rows: 24, distance: 40}, {rows: 24, distance: 0}]
+// buttons enabled (Noise Repellent without a noise profile). The second clicks twice, for editors that start empty (ZL Equalizer
+// without a band); it comes before the finer ones, which hit more buttons whose panels cover the rest.
+const GRIDS = [{rows: 8, distance: -40}, {rows: 8, distance: 0, clicks: 2}, {rows: 24, distance: 40}, {rows: 24, distance: 0}]
+
+async function dragAt(page, box, grid, row, column) {
+    const x = box.x + box.width * column / 12, y = box.y + box.height * row / grid.rows
+    if (grid.clicks) return page.mouse.click(x, y, {clickCount: grid.clicks})
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 6, y + grid.distance, {steps: 4})
+    await page.mouse.up()
+}
 async function dragSomething(page) {
     const values = () => page.locator("#params").innerText()
     const before = await values(), box = await page.locator("#plugin").boundingBox()
     if (!box) return null
     for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < 12; column++) {
-        const x = box.x + box.width * column / 12, y = box.y + box.height * row / grid.rows
-        await page.mouse.move(x, y)
-        await page.mouse.down()
-        await page.mouse.move(x + 6, y + grid.distance, {steps: 4})
-        await page.mouse.up()
+        await dragAt(page, box, grid, row, column)
         await page.waitForTimeout(150)
         if (await values() !== before) return grid
         await page.keyboard.press("Escape") // a menu that opened
@@ -226,11 +232,7 @@ async function dragMap(browser, index, density, grid, points, giveUp) {
     for (const [row, column] of points) {
         if (Date.now() - started > 1000 * (map.size ? Math.max(60, giveUp) : giveUp)) break
         dragged.push([row, column])
-        const x = box.x + box.width * column / 12, y = box.y + box.height * row / grid.rows
-        await page.mouse.move(x, y)
-        await page.mouse.down()
-        await page.mouse.move(x + 6, y + grid.distance, {steps: 4})
-        await page.mouse.up()
+        await dragAt(page, box, grid, row, column)
         // A slow machine needs a while to react, and must not count it for the next point
         let now = before
         const began = Date.now(), patience = reactions.length < 5 ? 800 : Math.min(800, Math.max(150, 3 * Math.max(...reactions)))
@@ -252,8 +254,9 @@ async function dragMap(browser, index, density, grid, points, giveUp) {
 async function sameAtDensity2(browser, index, grid) {
     const points = grid => Array.from({length: (grid.rows - 1) * 11}, (_, i) => [Math.floor(i / 11) + 1, i % 11 + 1])
     let first = await dragMap(browser, index, 1, grid, points(grid), 30)
-    if (!first.map.size) // a button near the top hides the controls, or they are at the bottom
-        first = await dragMap(browser, index, 1, grid = GRIDS[0], points(grid).reverse(), 90)
+    // A button near the top hides the controls, or they are at the bottom. Or a double click switched something on and off again
+    for (const other of [GRIDS[0], ...GRIDS.filter(g => g !== GRIDS[0] && g !== grid)]) if (!first.map.size)
+        first = await dragMap(browser, index, 1, grid = other, other === GRIDS[0] ? points(grid).reverse() : points(grid), 90)
     const one = first.map, two = (await dragMap(browser, index, 2, grid, first.dragged, Infinity)).map
     const same = [...one].filter(([point, changed]) => two.get(point)?.some(i => changed.includes(i))).length
     return {same, of: one.size}

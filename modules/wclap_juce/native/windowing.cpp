@@ -75,6 +75,7 @@ public:
 
     // Mouse state
     Point<float> lastMousePosition { -1000.0f, -1000.0f };
+    bool pointerInside = false;
     Point<float> warpOffset;   // pages cannot move the pointer: a warp shifts the positions that follow instead
     WasmComponentPeer* capturedPeer = nullptr;
     int buttonFlags = 0, keyboardFlags = 0;
@@ -589,7 +590,9 @@ ComponentPeer* Component::createNewPeer (int styleFlags, void*)
     return new WasmComponentPeer (*this, styleFlags);
 }
 
-JUCE_API bool JUCE_CALLTYPE Process::isForegroundProcess()    { return WasmDesktop::get().focusedPeer != nullptr; }
+// The page has the focus only after a click, but tooltips have to show before it. Leaving the editor and clicking elsewhere still
+// closes menus.
+JUCE_API bool JUCE_CALLTYPE Process::isForegroundProcess()    { return WasmDesktop::get().focusedPeer != nullptr || WasmDesktop::get().pointerInside; }
 JUCE_API void JUCE_CALLTYPE Process::makeForegroundProcess()  {}
 JUCE_API void JUCE_CALLTYPE Process::hide()                   {}
 
@@ -991,7 +994,8 @@ namespace webclap
         const auto position = Point<float> (x, y) + desktop.warpOffset;
         updateKeyboardFlags (modifiers);
 
-        if (type != MouseEventType::leave)
+        desktop.pointerInside = type != MouseEventType::leave;
+        if (desktop.pointerInside)
             desktop.lastMousePosition = position;
 
         desktop.buttonFlags = toButtonFlags (buttons);
