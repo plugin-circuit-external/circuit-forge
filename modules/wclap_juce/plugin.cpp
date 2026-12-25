@@ -877,6 +877,11 @@ bool Plugin::receive (const void* data, size_t size)
             if (extension != nullptr)
                 extension->opened();
             sendSnapshot();
+            if (extension != nullptr)
+            {
+                lastPageUpdate = juce::Time::getMillisecondCounter() - 30; // the first update is due now, also while no audio runs
+                host->request_callback (host);
+            }
             return true;
 
         case protocol::param:
