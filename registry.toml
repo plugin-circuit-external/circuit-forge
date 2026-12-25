@@ -389,13 +389,13 @@ upstream = "https://github.com/tiagolr/time12"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 325
 release = "v1.2.3"
 commit = "cb86fd616c"
 kloc = 8.4
-note = "same author as RipplerX"
+note = "compared with the original engine bit for bit, also the finished module"
 
 [[plugin]]
 name = "REEV-R"
