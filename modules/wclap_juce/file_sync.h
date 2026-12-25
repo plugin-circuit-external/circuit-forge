@@ -16,6 +16,8 @@
 
 #include "protocol.h"
 
+#include <sys/stat.h>
+
 #include <cstring>
 #include <functional>
 #include <map>
@@ -29,7 +31,7 @@ class FileSync
 {
 public:
     using Send = std::function<void (const std::vector<uint8_t>&)>;
-    using Entry = std::pair<juce::int64, juce::int64>; // size, time
+    using Entry = std::pair<juce::int64, juce::int64>; // size, time of the last change
 
     explicit FileSync (juce::File folder) : root (std::move (folder)) {}
 
@@ -145,8 +147,18 @@ private:
     // getChildFile() takes a name that starts with "~" for an absolute path
     juce::File getFile (const juce::String& path) const { return juce::File (root.getFullPathName() + "/" + path); }
 
-    // In wasm the time has whole seconds: a second change within one that keeps the size is missed.
-    static Entry describe (const juce::File& file) { return { file.getSize(), file.getLastModificationTime().toMilliseconds() }; }
+    static Entry describe (const juce::File& file)
+    {
+       #if defined (__wasm__)
+        // JUCE gives the time in whole seconds here: a second change within one that keeps the size would be missed
+        struct stat info {};
+        if (stat (file.getFullPathName().toRawUTF8(), &info) != 0)
+            return {};
+        return { (juce::int64) info.st_size, (juce::int64) info.st_mtim.tv_sec * 1000000000 + info.st_mtim.tv_nsec };
+       #else
+        return { file.getSize(), file.getLastModificationTime().toMilliseconds() };
+       #endif
+    }
 
     static void sendFile (const Send& send, const std::string& path, const juce::MemoryBlock& contents)
     {
