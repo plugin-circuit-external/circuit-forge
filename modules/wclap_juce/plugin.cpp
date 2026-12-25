@@ -721,7 +721,9 @@ void Plugin::setFrom (Origin origin, Parameter& p, float value)
     if (isNan (value)) // limiting keeps it, and some plugins never return from a block with one
         return;
     const auto v = juce::jlimit (0.0f, 1.0f, value);
-    if (juce::approximatelyEqual (hostValue (*p.parameter), v))
+    // The host's values exactly, as in JUCE's VST3 wrapper. The page's come back from rounded controls
+    const auto current = hostValue (*p.parameter);
+    if (origin == Origin::host ? juce::exactlyEqual (current, v) : juce::approximatelyEqual (current, v))
         return;
 
     const juce::ScopedValueSetter<Origin> scope (currentOrigin, origin);
