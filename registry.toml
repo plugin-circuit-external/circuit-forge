@@ -321,7 +321,7 @@ license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
 wave = "1"
-status = "candidate"
+status = "porting"
 stars = 587
 release = "v0.5.0"
 commit = "5c81b9f59e"
@@ -577,12 +577,13 @@ upstream = "https://github.com/jurihock/stftPitchShiftPlugin"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 63
 release = "v1.1.5"
 commit = "66520f9ae7"
 kloc = 1.4
+note = "large DFT sizes crackle on web hosts, the original calculates a window in one block"
 
 [[plugin]]
 name = "oXygen"
