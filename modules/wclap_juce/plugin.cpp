@@ -592,8 +592,9 @@ clap_process_status Plugin::process (const clap_process_t& process)
             writeMidi (*process.out_events);
     }
 
-    if (timerId == CLAP_INVALID_ID && (pageOpen || anyForPage || latencyChanged || stateChanged || stateChangedByPage || infoChanged
-            || (extension != nullptr && extension->needsMainThread (*processor)) || juce::webclap::getNumPostedMessages() != dispatchedMessages)
+    const auto extensionNeedsIt = extension != nullptr && extension->needsMainThread (*processor); // asked after every block, ports count with it
+    if (timerId == CLAP_INVALID_ID && (extensionNeedsIt || pageOpen || anyForPage || latencyChanged || stateChanged || stateChangedByPage || infoChanged
+            || juce::webclap::getNumPostedMessages() != dispatchedMessages)
         && ! callbackPending.exchange (true))
         host->request_callback (host);
 
