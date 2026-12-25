@@ -14,3 +14,14 @@ source trees, same compiler and flags, every preset rendered by both, and the re
   `juce::Random::getSystemRandom().setSeed (1)` before each preset. Render the original twice: it has to equal itself.
 - **Parameters**: print id, name, label, range, interval, skew, default and steps of each, from both, and `cmp`.
 - **What the original's editor does to the engine** when a preset loads has to be done by the program for the original.
+
+## The finished module
+
+The comparison above shows that our sources are right. To show that `module.wasm` is, run it in the test page's host in Node 22 (as
+`tools/buses-check.mjs` does) and compare its output with the native original's. A few differences are none of the port's:
+
+- the maths library (musl in the module), an FFT from the system (Apple's vDSP, JUCE's own in the module), and denormals, which JUCE's
+  native builds set to zero and WebAssembly keeps. With musl's functions, JUCE's FFT and denormals kept in the native build, QDelay's
+  390 renders are identical to the bit
+- without that effort: differences of about -100 dB or less are rounding. Look for the cause of anything louder: a pitch detector may turn
+  rounding into another splice point, but it can also be a conversion or a value nobody initialised
