@@ -422,13 +422,14 @@ upstream = "https://github.com/ZL-Audio/ZLCompressor"
 license = "AGPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 250
 release = "0.6.1"
 commit = "c6bea01076"
 kloc = 31.2
 risks = ["threads", "inline-asm"]
+note = "the name stands in place of the logos"
 
 [[plugin]]
 name = "ChowKick"
