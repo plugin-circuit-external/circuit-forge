@@ -12,7 +12,7 @@ For whoever ports the next one, person or agent. One port at a time, from start 
 2. **Fork folder.** Clone next to `circuit-forge`, branch `wclap` from the latest release tag. Fetch only the submodules
    you need. The plugin's JUCE is not used, ours is.
 3. **`wclap/` folder.** Copy it from the closest port: RipplerX (JUCE), OB-Xf (JUCE, files and themes, state beside
-   parameters), Signalsmith Basics (no JUCE, HTML editor), Six Sines (has its own CLAP build: `module.sh`),
+   parameters), Helm and Dexed (JUCE, banks of programs, the user's files, `sync.h`), Signalsmith Basics (no JUCE, HTML editor), Six Sines (has its own CLAP build: `module.sh`),
    `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)). Also read [docs/juce-opengl.md](docs/juce-opengl.md)
    if a JUCE editor uses `OpenGLContext`, and [docs/large-ports.md](docs/large-ports.md) for anything the size of Surge.
 4. **Fork, commit, push.** The fork is public, in `plugin-circuit-external`. Commit on `wclap`, one sentence, and push only
@@ -21,7 +21,8 @@ For whoever ports the next one, person or agent. One port at a time, from start 
 5. **Look at the editor.** Required before a release: put the screenshots of the check (artifact `checks`, or
    `build/checks/<name>/`) beside a picture of the original, from its website, manual or README, and go through it part by
    part. Every knob, image, text and meter has to be there. The check itself doesn't notice missing knobs. Write down in the
-   notes which picture it was, or that there is none.
+   notes which picture it was. If there is none, build the unchanged original natively and let its editor draw itself with
+   `createComponentSnapshot`.
 6. **Use it.** Presets, saving and loading, menus, import and export, settings that aren't parameters.
    What works, what doesn't and what was changed goes into `wclap/NOTES.md`.
 7. **Compare the sound.** Required before a release if anything in the engine was changed, see "Done means".
@@ -38,7 +39,8 @@ parameters, ids or state format.
 - After any change to parameter code: ids, names, ranges and defaults are the same as in the unchanged plugin.
 - The port's notes list what doesn't work.
 - The bundle has the licence, the original author's copyright, a line that this is a modified version of which commit, and
-  the notices of the libraries, fonts and artwork inside. Artwork without a clear licence is left out or replaced. If the
+  the notices of the libraries, fonts and artwork inside. Artwork, presets and banks without a clear licence are left out or replaced (Dexed's
+  cartridges: one with its own initial voice instead). If the
   original forbids its name, the port gets another one.
 
 ## CI and releases
@@ -108,6 +110,10 @@ take the next one.
 | Presets, A/B or locks in the open editor are wrong after loading a state | They aren't parameters. Compare them once per frame in `wclap_ui_frame`, and build an editor anew that reads them only when it is made (Room Reverb's `editor.cpp`) |
 | "loading the saved state … didn't bring the parameters back" | The state is wrong, or a module without JUCE or DPF doesn't call the host's `params.rescan` after loading |
 | `getParameters()` in `editor.cpp` doesn't compile | The plugin hides it with its own. `processor->juce::AudioProcessor::getParameters()` works everywhere |
+| `undefined symbol: setjmp` in `module.wasm` | Images or dialogs are linked into it. Leave the editor's sources and `juce_gui_*` users out with a define |
+| A folder list in the editor stays empty | It is read by a `TimeSliceThread`, and the editor has no threads. If `startThread()` fails, call the clients from a timer (Dexed's `CartManager`) |
+| It builds here, but a file is missing in CI | The original's `.gitignore` covers it: `git status --ignored`, then `git add -f` |
+| MIDI output, sysex from the host | The kit has neither. Say so in the notes, and don't let the plugin build messages nobody gets |
 | Settings saved in the editor are lost | The editor's files live in memory until it closes. Say so in the notes; what a session needs belongs in the state |
 | `signal.h` errors in JUCE | The plugin needs `LINUX=1` for its own code, and JUCE looks at the same name. Set it only on the plugin's files (`set_source_files_properties`) |
 | Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |

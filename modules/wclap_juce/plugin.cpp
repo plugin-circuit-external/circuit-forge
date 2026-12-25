@@ -237,7 +237,7 @@ private:
     double sampleRate = 0.0;
 
     // between the threads
-    Ring<Gesture, 256> pageGestures;    // main -> audio
+    Ring<Gesture, 4096> pageGestures;   // main -> audio. A lost end leaves the host with a held knob, and one program can touch all parameters
     Ring<ShortMidi, 256> pageMidi;      // main -> audio
     std::atomic<bool> anyForHost { false }, anyForPage { false };
     std::atomic<bool> latencyChanged { false }, stateChanged { false }, infoChanged { false }, callbackPending { false };
