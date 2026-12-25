@@ -1,0 +1,125 @@
+diff --git a/crates/vizia_core/src/context/event.rs b/crates/vizia_core/src/context/event.rs
+index ee86530..7c31a45 100644
+--- a/crates/vizia_core/src/context/event.rs
++++ b/crates/vizia_core/src/context/event.rs
+@@ -751,6 +751,10 @@ impl<'a> EventContext<'a> {
+             event_proxy: self.event_proxy.as_ref().map(|p| p.make_clone()),
+         };
+ 
++        // A web page has no threads: the closure must not wait for anything
++        #[cfg(target_os = "emscripten")]
++        target(&mut cxp);
++        #[cfg(not(target_os = "emscripten"))]
+         std::thread::spawn(move || target(&mut cxp));
+     }
+ 
+diff --git a/crates/vizia_core/src/context/mod.rs b/crates/vizia_core/src/context/mod.rs
+index 97c30b4..81735a6 100644
+--- a/crates/vizia_core/src/context/mod.rs
++++ b/crates/vizia_core/src/context/mod.rs
+@@ -18,8 +18,13 @@ use std::rc::Rc;
+ use std::sync::Mutex;
+ use vizia_id::IdManager;
+ 
+-#[cfg(all(feature = "clipboard", feature = "x11"))]
++#[cfg(all(feature = "clipboard", target_os = "emscripten"))]
++mod web_clipboard;
++
++#[cfg(all(feature = "clipboard", feature = "x11", not(target_os = "emscripten")))]
+ use copypasta::ClipboardContext;
++#[cfg(all(feature = "clipboard", feature = "x11", target_os = "emscripten"))]
++use web_clipboard::ClipboardContext;
+ #[cfg(feature = "clipboard")]
+ use copypasta::{nop_clipboard::NopClipboardContext, ClipboardProvider};
+ use cosmic_text::{fontdb::Database, FamilyOwned};
+@@ -781,6 +786,10 @@ impl Context {
+             event_proxy: self.event_proxy.as_ref().map(|p| p.make_clone()),
+         };
+ 
++        // A web page has no threads: the closure must not wait for anything
++        #[cfg(target_os = "emscripten")]
++        target(&mut cxp);
++        #[cfg(not(target_os = "emscripten"))]
+         std::thread::spawn(move || target(&mut cxp));
+     }
+ 
+diff --git a/crates/vizia_core/src/context/proxy.rs b/crates/vizia_core/src/context/proxy.rs
+index c6019d6..b1a880a 100644
+--- a/crates/vizia_core/src/context/proxy.rs
++++ b/crates/vizia_core/src/context/proxy.rs
+@@ -89,6 +89,10 @@ impl ContextProxy {
+         F: 'static + Send + FnOnce(&mut ContextProxy),
+     {
+         let mut cxp = self.clone();
++        // A web page has no threads: the closure must not wait for anything
++        #[cfg(target_os = "emscripten")]
++        target(&mut cxp);
++        #[cfg(not(target_os = "emscripten"))]
+         std::thread::spawn(move || target(&mut cxp));
+     }
+ }
+diff --git a/crates/vizia_core/src/context/resource.rs b/crates/vizia_core/src/context/resource.rs
+index b571b12..2c3d2fe 100644
+--- a/crates/vizia_core/src/context/resource.rs
++++ b/crates/vizia_core/src/context/resource.rs
+@@ -41,6 +41,10 @@ impl<'a> ResourceContext<'a> {
+             event_proxy: self.event_proxy.as_ref().map(|p| p.make_clone()),
+         };
+ 
++        // A web page has no threads: the closure must not wait for anything
++        #[cfg(target_os = "emscripten")]
++        target(&mut cxp);
++        #[cfg(not(target_os = "emscripten"))]
+         std::thread::spawn(move || target(&mut cxp));
+     }
+ 
+diff --git a/crates/vizia_core/src/context/web_clipboard.rs b/crates/vizia_core/src/context/web_clipboard.rs
+new file mode 100644
+index 0000000..98c0631
+--- /dev/null
++++ b/crates/vizia_core/src/context/web_clipboard.rs
+@@ -0,0 +1,44 @@
++use std::cell::RefCell;
++use std::error::Error;
++use std::ffi::{c_char, CStr, CString};
++
++use copypasta::ClipboardProvider;
++
++type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync + 'static>>;
++
++extern "C" {
++    /// The page has this function
++    fn vizia_web_copy(text: *const c_char);
++}
++
++thread_local! {
++    static PASTED: RefCell<String> = const { RefCell::new(String::new()) };
++}
++
++/// A page may read the clipboard only when the user pastes: it calls this before it sends the key.
++#[no_mangle]
++unsafe extern "C" fn vizia_web_paste(text: *const c_char) {
++    let text = CStr::from_ptr(text).to_string_lossy().into_owned();
++    PASTED.with(|pasted| *pasted.borrow_mut() = text);
++}
++
++pub(crate) struct ClipboardContext;
++
++impl ClipboardContext {
++    pub(crate) fn new() -> Result<Self> {
++        Ok(Self)
++    }
++}
++
++impl ClipboardProvider for ClipboardContext {
++    fn get_contents(&mut self) -> Result<String> {
++        Ok(PASTED.with(|pasted| pasted.borrow().clone()))
++    }
++
++    fn set_contents(&mut self, text: String) -> Result<()> {
++        let text = CString::new(text)?;
++        unsafe { vizia_web_copy(text.as_ptr()) };
++        PASTED.with(|pasted| *pasted.borrow_mut() = text.into_string().unwrap_or_default());
++        Ok(())
++    }
++}

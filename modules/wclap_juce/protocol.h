@@ -53,7 +53,12 @@ namespace protocol
         midi     = 8,
         show     = 9,
         hover    = 10,
-        text     = 11
+        text     = 11,
+
+        // Only in modules/wclap_nih
+        fields   = 48, // to the plugin: JSON of the persisted fields the editor changed
+        file     = 49, // both ways: rust/wclap_nih/src/files.rs
+        pluginId = 50  // to the page, before the snapshot: a bundle can have several plugins with one page
     };
 
     constexpr uint8 firstPluginType = 64;

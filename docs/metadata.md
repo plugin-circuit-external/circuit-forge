@@ -64,6 +64,17 @@ another one in its place.
 What it can't see: artwork and presets in the plugin's own folders count as the plugin's. Look for notes about them in the
 original's README and docs.
 
+## Rust
+
+`scripts/rust_metadata.py` adds what Cargo linked: the normal dependencies in the resolved tree of each half's target, without build scripts
+and procedural macros. Name, licence and address come from the crate's manifest, the text from the licence files in the crate or its
+repository. A crate without one gets the text of the licence its manifest names, with its authors, and a `note` that says so. Fonts of a crate are
+only listed if their bytes are in a wasm file; the kit knows Noto Sans, Roboto and Tabler Icons. Rust's own library brings its notices along.
+
+It stops at a crate without a licence, a font it doesn't know and a sample. Then `port.toml` needs a `[[component]]` with
+`crates = ["name"]`, to give or correct a crate's licence, or `files = ["name.ttf"]`, for a crate's file, with `notice`.
+Such pictures as a crate has count as the crate's own.
+
 ## Your own plugin
 
 Leave out `[upstream]` and add `version`. If its source isn't public, add `source = false` and use a licence such as

@@ -16,6 +16,15 @@ runs:
     - name: Fetch toolchains
       shell: bash
       run: circuit-forge/scripts/fetch-toolchains.sh
+    - uses: actions/cache@v4 # Rust and the crates, only for ports of Rust plugins
+      if: hashFiles('port/wclap/Cargo.toml') != ''
+      with:
+        path: circuit-forge/.rust
+        key: rust-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('circuit-forge/scripts/fetch-rust.sh', 'port/Cargo.lock') }}
+    - name: Fetch Rust
+      if: hashFiles('port/wclap/Cargo.toml') != ''
+      shell: bash
+      run: circuit-forge/scripts/fetch-rust.sh
     - name: Fetch the bridge
       shell: bash
       run: |

@@ -1,0 +1,128 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 1a22e16..5f0ca78 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -138,10 +138,10 @@ version = "0.3.0"
+ [target."cfg(not(target_arch = \"wasm32\"))".dev-dependencies.raw-window-handle]
+ version = "0.5.0"
+ 
+-[target."cfg(target_arch = \"wasm32\")".dependencies.wasm-bindgen]
++[target."cfg(all(target_arch = \"wasm32\", not(target_os = \"emscripten\")))".dependencies.wasm-bindgen]
+ version = "0.2"
+ 
+-[target."cfg(target_arch = \"wasm32\")".dependencies.web_sys]
++[target."cfg(all(target_arch = \"wasm32\", not(target_os = \"emscripten\")))".dependencies.web_sys]
+ version = "0.3"
+ features = [
+     "WebGlContextAttributes",
+diff --git a/src/image.rs b/src/image.rs
+index 67c48c4..2f9cd7f 100644
+--- a/src/image.rs
++++ b/src/image.rs
+@@ -44,7 +44,7 @@ pub enum ImageSource<'a> {
+     Rgb(ImgRef<'a, RGB8>),
+     Rgba(ImgRef<'a, RGBA8>),
+     Gray(ImgRef<'a, GRAY8>),
+-    #[cfg(target_arch = "wasm32")]
++    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+     HtmlImageElement(&'a web_sys::HtmlImageElement),
+ }
+ 
+@@ -55,7 +55,7 @@ impl ImageSource<'_> {
+             Self::Rgb(_) => PixelFormat::Rgb8,
+             Self::Rgba(_) => PixelFormat::Rgba8,
+             Self::Gray(_) => PixelFormat::Gray8,
+-            #[cfg(target_arch = "wasm32")]
++            #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+             Self::HtmlImageElement(_) => PixelFormat::Rgba8,
+         }
+     }
+@@ -66,7 +66,7 @@ impl ImageSource<'_> {
+             Self::Rgb(imgref) => Size::new(imgref.width(), imgref.height()),
+             Self::Rgba(imgref) => Size::new(imgref.width(), imgref.height()),
+             Self::Gray(imgref) => Size::new(imgref.width(), imgref.height()),
+-            #[cfg(target_arch = "wasm32")]
++            #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+             Self::HtmlImageElement(element) => Size::new(element.width() as usize, element.height() as usize),
+         }
+     }
+@@ -90,7 +90,7 @@ impl<'a> From<ImgRef<'a, GRAY8>> for ImageSource<'a> {
+     }
+ }
+ 
+-#[cfg(target_arch = "wasm32")]
++#[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+ impl<'a> From<&'a web_sys::HtmlImageElement> for ImageSource<'a> {
+     fn from(src: &'a web_sys::HtmlImageElement) -> Self {
+         Self::HtmlImageElement(src)
+diff --git a/src/renderer/opengl.rs b/src/renderer/opengl.rs
+index 00d1174..3ed1250 100644
+--- a/src/renderer/opengl.rs
++++ b/src/renderer/opengl.rs
+@@ -1,9 +1,9 @@
+ use std::{mem, rc::Rc};
+ 
+-#[cfg(not(target_arch = "wasm32"))]
++#[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
+ use std::ffi::c_void;
+ 
+-#[cfg(all(feature = "glutin", not(target_arch = "wasm32")))]
++#[cfg(all(feature = "glutin", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
+ use glutin::display::GlDisplay;
+ 
+ use fnv::FnvHashMap;
+@@ -54,7 +54,7 @@ pub struct OpenGl {
+ 
+ impl OpenGl {
+     #[allow(clippy::missing_safety_doc)]
+-    #[cfg(not(target_arch = "wasm32"))]
++    #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
+     pub unsafe fn new_from_function<F>(load_fn: F) -> Result<Self, ErrorKind>
+     where
+         F: FnMut(&str) -> *const c_void,
+@@ -66,7 +66,7 @@ impl OpenGl {
+     }
+ 
+     #[allow(clippy::missing_safety_doc)]
+-    #[cfg(not(target_arch = "wasm32"))]
++    #[cfg(any(not(target_arch = "wasm32"), target_os = "emscripten"))]
+     pub unsafe fn new_from_function_cstr<F>(load_fn: F) -> Result<Self, ErrorKind>
+     where
+         F: FnMut(&std::ffi::CStr) -> *const c_void,
+@@ -77,12 +77,12 @@ impl OpenGl {
+         Self::new_from_context(context, is_opengles_2_0)
+     }
+ 
+-    #[cfg(all(feature = "glutin", not(target_arch = "wasm32")))]
++    #[cfg(all(feature = "glutin", any(not(target_arch = "wasm32"), target_os = "emscripten")))]
+     pub fn new_from_glutin_display(display: &impl GlDisplay) -> Result<Self, ErrorKind> {
+         unsafe { OpenGl::new_from_function_cstr(|s| display.get_proc_address(s) as *const _) }
+     }
+ 
+-    #[cfg(target_arch = "wasm32")]
++    #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+     pub fn new_from_html_canvas(canvas: &web_sys::HtmlCanvasElement) -> Result<Self, ErrorKind> {
+         let mut attrs = web_sys::WebGlContextAttributes::new();
+         attrs.stencil(true);
+diff --git a/src/renderer/opengl/gl_texture.rs b/src/renderer/opengl/gl_texture.rs
+index 10e8b01..a4cd9b7 100644
+--- a/src/renderer/opengl/gl_texture.rs
++++ b/src/renderer/opengl/gl_texture.rs
+@@ -201,7 +201,7 @@ impl GlTexture {
+ 
+         match src {
+             ImageSource::Gray(data) => unsafe {
+-                let format = if opengles_2_0 { glow::LUMINANCE } else { glow::R8 };
++                let format = if opengles_2_0 { glow::LUMINANCE } else { glow::RED };
+ 
+                 context.tex_sub_image_2d(
+                     glow::TEXTURE_2D,
+@@ -241,7 +241,7 @@ impl GlTexture {
+                     glow::PixelUnpackData::Slice(data.buf().align_to().1),
+                 );
+             },
+-            #[cfg(target_arch = "wasm32")]
++            #[cfg(all(target_arch = "wasm32", not(target_os = "emscripten")))]
+             ImageSource::HtmlImageElement(image_element) => unsafe {
+                 context.tex_sub_image_2d_with_html_image(
+                     glow::TEXTURE_2D,

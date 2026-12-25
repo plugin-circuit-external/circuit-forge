@@ -1,0 +1,453 @@
+diff --git a/src/clipboard.rs b/src/clipboard.rs
+index c4f7bc4..ead9706 100644
+--- a/src/clipboard.rs
++++ b/src/clipboard.rs
+@@ -1,3 +1,5 @@
++#[cfg(target_os = "emscripten")]
++use crate::emscripten as platform;
+ #[cfg(target_os = "macos")]
+ use crate::macos as platform;
+ #[cfg(target_os = "windows")]
+diff --git a/src/emscripten/mod.rs b/src/emscripten/mod.rs
+new file mode 100644
+index 0000000..105caa6
+--- /dev/null
++++ b/src/emscripten/mod.rs
+@@ -0,0 +1,338 @@
++//! One window in a web page: a canvas with a WebGL 2 context, for wasm32-unknown-emscripten without threads.
++//!
++//! The page (circuit-forge's modules/wclap_nih) creates the canvas and its context before it opens the window, and calls
++//! the `baseview_web_*` functions below for each animation frame and input event. It provides the functions of the
++//! `extern` block.
++
++use std::cell::{Cell, RefCell};
++use std::ffi::{c_char, CStr, CString};
++use std::marker::PhantomData;
++use std::rc::Rc;
++use std::str::FromStr;
++
++use keyboard_types::{Code, Key, KeyState, KeyboardEvent, Modifiers};
++use raw_window_handle::{
++    HasRawDisplayHandle, HasRawWindowHandle, RawDisplayHandle, RawWindowHandle, WebDisplayHandle,
++    WebWindowHandle,
++};
++
++use crate::{
++    Event, MouseButton, MouseCursor, MouseEvent, PhySize, Point, ScrollDelta, Size, WindowEvent,
++    WindowHandler, WindowInfo, WindowOpenOptions, WindowScalePolicy,
++};
++
++#[cfg(feature = "opengl")]
++use crate::gl::GlContext;
++
++extern "C" {
++    /// The CSS name of the cursor over the canvas.
++    fn baseview_web_set_cursor(name: *const c_char);
++    fn baseview_web_copy(text: *const c_char);
++    /// The window wants another size, in logical (CSS) pixels.
++    fn baseview_web_request_size(width: f64, height: f64);
++    fn baseview_web_pixel_ratio() -> f64;
++}
++
++pub struct WindowHandle {
++    window: Rc<Shared>,
++}
++
++impl WindowHandle {
++    pub fn close(&mut self) {
++        self.window.is_open.set(false);
++    }
++
++    pub fn is_open(&self) -> bool {
++        self.window.is_open.get()
++    }
++}
++
++unsafe impl HasRawWindowHandle for WindowHandle {
++    fn raw_window_handle(&self) -> RawWindowHandle {
++        RawWindowHandle::Web(WebWindowHandle::empty())
++    }
++}
++
++struct Shared {
++    is_open: Cell<bool>,
++    info: Cell<WindowInfo>,
++    cursor: Cell<MouseCursor>,
++    #[cfg(feature = "opengl")]
++    gl_context: Option<GlContext>,
++}
++
++struct Opened {
++    window: Rc<Shared>,
++    handler: Box<dyn WindowHandler>,
++}
++
++thread_local! {
++    static OPENED: RefCell<Option<Opened>> = const { RefCell::new(None) };
++}
++
++pub struct Window<'a> {
++    window: Rc<Shared>,
++    lifetime: PhantomData<&'a ()>,
++}
++
++impl<'a> Window<'a> {
++    pub fn open_parented<P, H, B>(_parent: &P, options: WindowOpenOptions, build: B) -> WindowHandle
++    where
++        P: HasRawWindowHandle,
++        H: WindowHandler + 'static,
++        B: FnOnce(&mut crate::Window) -> H,
++        B: Send + 'static,
++    {
++        Self::open(options, build)
++    }
++
++    /// There is nothing to block in a page: the page's own event loop runs the window.
++    pub fn open_blocking<H, B>(options: WindowOpenOptions, build: B)
++    where
++        H: WindowHandler + 'static,
++        B: FnOnce(&mut crate::Window) -> H,
++        B: Send + 'static,
++    {
++        Self::open(options, build);
++    }
++
++    fn open<H, B>(options: WindowOpenOptions, build: B) -> WindowHandle
++    where
++        H: WindowHandler + 'static,
++        B: FnOnce(&mut crate::Window) -> H,
++    {
++        let scale = match options.scale {
++            WindowScalePolicy::ScaleFactor(scale) => scale,
++            WindowScalePolicy::SystemScaleFactor => unsafe { baseview_web_pixel_ratio() },
++        };
++
++        #[cfg(feature = "opengl")]
++        let gl_context = options.gl_config.map(|config| {
++            unsafe { GlContext::create(&RawWindowHandle::Web(WebWindowHandle::empty()), config) }
++                .expect("Could not create OpenGL context")
++        });
++
++        let window = Rc::new(Shared {
++            is_open: Cell::new(true),
++            info: Cell::new(WindowInfo::from_logical_size(options.size, scale)),
++            cursor: Cell::new(MouseCursor::Default),
++            #[cfg(feature = "opengl")]
++            gl_context,
++        });
++
++        let handler = build(&mut wrap(&window));
++        let opened = Opened { window: window.clone(), handler: Box::new(handler) };
++        OPENED.with(|current| *current.borrow_mut() = Some(opened));
++        send(Event::Window(WindowEvent::Resized(window.info.get())));
++
++        WindowHandle { window }
++    }
++
++    pub fn close(&mut self) {
++        self.window.is_open.set(false);
++    }
++
++    pub fn resize(&mut self, size: Size) {
++        // The page answers with a new size of the canvas
++        unsafe { baseview_web_request_size(size.width, size.height) };
++    }
++
++    pub fn set_mouse_cursor(&mut self, cursor: MouseCursor) {
++        if self.window.cursor.replace(cursor) != cursor {
++            let name = CString::new(css_cursor(cursor)).unwrap();
++            unsafe { baseview_web_set_cursor(name.as_ptr()) };
++        }
++    }
++
++    #[cfg(feature = "opengl")]
++    pub fn gl_context(&self) -> Option<&GlContext> {
++        self.window.gl_context.as_ref()
++    }
++}
++
++unsafe impl<'a> HasRawWindowHandle for Window<'a> {
++    fn raw_window_handle(&self) -> RawWindowHandle {
++        RawWindowHandle::Web(WebWindowHandle::empty())
++    }
++}
++
++unsafe impl<'a> HasRawDisplayHandle for Window<'a> {
++    fn raw_display_handle(&self) -> RawDisplayHandle {
++        RawDisplayHandle::Web(WebDisplayHandle::empty())
++    }
++}
++
++pub fn copy_to_clipboard(data: &str) {
++    if let Ok(text) = CString::new(data) {
++        unsafe { baseview_web_copy(text.as_ptr()) };
++    }
++}
++
++fn wrap(window: &Rc<Shared>) -> crate::Window<'static> {
++    crate::Window::new(Window { window: window.clone(), lifetime: PhantomData })
++}
++
++/// Calls the handler, unless the window is closed or the handler is already running.
++fn with_handler(call: impl FnOnce(&mut dyn WindowHandler, &mut crate::Window)) {
++    OPENED.with(|current| {
++        let Ok(mut current) = current.try_borrow_mut() else { return };
++        if let Some(opened) = current.as_mut() {
++            if opened.window.is_open.get() {
++                call(opened.handler.as_mut(), &mut wrap(&opened.window));
++            }
++            if !opened.window.is_open.get() {
++                *current = None;
++            }
++        }
++    });
++}
++
++fn send(event: Event) {
++    with_handler(|handler, window| {
++        handler.on_event(window, event);
++    });
++}
++
++fn modifiers(bits: u32) -> Modifiers {
++    let mut modifiers = Modifiers::empty();
++    modifiers.set(Modifiers::SHIFT, bits & 1 != 0);
++    modifiers.set(Modifiers::CONTROL, bits & 2 != 0);
++    modifiers.set(Modifiers::ALT, bits & 4 != 0);
++    modifiers.set(Modifiers::META, bits & 8 != 0);
++    modifiers
++}
++
++/// `MouseEvent.button` of the DOM
++fn mouse_button(button: u32) -> MouseButton {
++    match button {
++        0 => MouseButton::Left,
++        1 => MouseButton::Middle,
++        2 => MouseButton::Right,
++        3 => MouseButton::Back,
++        4 => MouseButton::Forward,
++        other => MouseButton::Other(other as u8),
++    }
++}
++
++#[no_mangle]
++pub extern "C" fn baseview_web_frame() {
++    with_handler(|handler, window| handler.on_frame(window));
++}
++
++/// A handler may do work after each event that has nothing to do with it. This is one without a meaning, for when the user
++/// does nothing.
++#[no_mangle]
++pub extern "C" fn baseview_web_idle() {
++    send(Event::Window(WindowEvent::Unfocused));
++}
++
++/// The canvas has this size in physical pixels.
++#[no_mangle]
++pub extern "C" fn baseview_web_resized(width: u32, height: u32, scale: f64) {
++    let info = WindowInfo::from_physical_size(PhySize::new(width, height), scale);
++    OPENED.with(|current| {
++        if let Ok(current) = current.try_borrow() {
++            if let Some(opened) = current.as_ref() {
++                opened.window.info.set(info);
++            }
++        }
++    });
++    send(Event::Window(WindowEvent::Resized(info)));
++}
++
++/// In logical pixels.
++#[no_mangle]
++pub extern "C" fn baseview_web_mouse_moved(x: f64, y: f64, bits: u32) {
++    send(Event::Mouse(MouseEvent::CursorMoved {
++        position: Point::new(x, y),
++        modifiers: modifiers(bits),
++    }));
++}
++
++#[no_mangle]
++pub extern "C" fn baseview_web_mouse_button(button: u32, is_down: bool, bits: u32) {
++    let (button, modifiers) = (mouse_button(button), modifiers(bits));
++    send(Event::Mouse(if is_down {
++        MouseEvent::ButtonPressed { button, modifiers }
++    } else {
++        MouseEvent::ButtonReleased { button, modifiers }
++    }));
++}
++
++/// In lines, positive is up and to the left.
++#[no_mangle]
++pub extern "C" fn baseview_web_wheel(x: f32, y: f32, bits: u32) {
++    send(Event::Mouse(MouseEvent::WheelScrolled {
++        delta: ScrollDelta::Lines { x, y },
++        modifiers: modifiers(bits),
++    }));
++}
++
++#[no_mangle]
++pub extern "C" fn baseview_web_mouse_inside(is_inside: bool) {
++    send(Event::Mouse(if is_inside { MouseEvent::CursorEntered } else { MouseEvent::CursorLeft }));
++}
++
++#[no_mangle]
++pub extern "C" fn baseview_web_focus(has_focus: bool) {
++    send(Event::Window(if has_focus { WindowEvent::Focused } else { WindowEvent::Unfocused }));
++}
++
++/// `code` and `key` are those of the DOM's `KeyboardEvent`.
++///
++/// # Safety
++///
++/// Both have to be zero-terminated strings.
++#[no_mangle]
++pub unsafe extern "C" fn baseview_web_key(
++    code: *const c_char, key: *const c_char, is_down: bool, is_repeat: bool, bits: u32,
++) {
++    let code = Code::from_str(&CStr::from_ptr(code).to_string_lossy()).unwrap_or(Code::Unidentified);
++    let key = Key::from_str(&CStr::from_ptr(key).to_string_lossy()).unwrap_or(Key::Unidentified);
++    send(Event::Keyboard(KeyboardEvent {
++        state: if is_down { KeyState::Down } else { KeyState::Up },
++        key,
++        location: crate::keyboard::code_to_location(code),
++        code,
++        modifiers: modifiers(bits),
++        repeat: is_repeat,
++        is_composing: false,
++    }));
++}
++
++fn css_cursor(cursor: MouseCursor) -> &'static str {
++    match cursor {
++        MouseCursor::Default => "default",
++        MouseCursor::Hand => "pointer",
++        MouseCursor::HandGrabbing => "grabbing",
++        MouseCursor::Help => "help",
++        MouseCursor::Hidden => "none",
++        MouseCursor::Text => "text",
++        MouseCursor::VerticalText => "vertical-text",
++        MouseCursor::Working => "wait",
++        MouseCursor::PtrWorking => "progress",
++        MouseCursor::NotAllowed | MouseCursor::PtrNotAllowed => "not-allowed",
++        MouseCursor::ZoomIn => "zoom-in",
++        MouseCursor::ZoomOut => "zoom-out",
++        MouseCursor::Alias => "alias",
++        MouseCursor::Copy => "copy",
++        MouseCursor::Move => "move",
++        MouseCursor::AllScroll => "all-scroll",
++        MouseCursor::Cell => "cell",
++        MouseCursor::Crosshair => "crosshair",
++        MouseCursor::EResize => "e-resize",
++        MouseCursor::NResize => "n-resize",
++        MouseCursor::NeResize => "ne-resize",
++        MouseCursor::NwResize => "nw-resize",
++        MouseCursor::SResize => "s-resize",
++        MouseCursor::SeResize => "se-resize",
++        MouseCursor::SwResize => "sw-resize",
++        MouseCursor::WResize => "w-resize",
++        MouseCursor::EwResize => "ew-resize",
++        MouseCursor::NsResize => "ns-resize",
++        MouseCursor::NwseResize => "nwse-resize",
++        MouseCursor::NeswResize => "nesw-resize",
++        MouseCursor::ColResize => "col-resize",
++        MouseCursor::RowResize => "row-resize",
++    }
++}
+diff --git a/src/gl/emscripten.rs b/src/gl/emscripten.rs
+new file mode 100644
+index 0000000..1a456a6
+--- /dev/null
++++ b/src/gl/emscripten.rs
+@@ -0,0 +1,37 @@
++//! The canvas' WebGL context, which the page has created. There is one, and it stays current.
++
++use std::ffi::{c_char, c_void, CString};
++
++use raw_window_handle::RawWindowHandle;
++
++use super::{GlConfig, GlError};
++
++extern "C" {
++    fn emscripten_webgl_get_current_context() -> usize;
++    fn emscripten_webgl_get_proc_address(name: *const c_char) -> *const c_void;
++}
++
++pub type CreationFailedError = ();
++
++pub struct GlContext;
++
++impl GlContext {
++    pub unsafe fn create(_parent: &RawWindowHandle, _config: GlConfig) -> Result<Self, GlError> {
++        if emscripten_webgl_get_current_context() == 0 {
++            return Err(GlError::CreationFailed(()));
++        }
++        Ok(Self)
++    }
++
++    pub unsafe fn make_current(&self) {}
++
++    pub unsafe fn make_not_current(&self) {}
++
++    pub fn get_proc_address(&self, symbol: &str) -> *const c_void {
++        let symbol = CString::new(symbol).unwrap();
++        unsafe { emscripten_webgl_get_proc_address(symbol.as_ptr()) }
++    }
++
++    /// The browser shows the picture after the animation frame.
++    pub fn swap_buffers(&self) {}
++}
+diff --git a/src/gl/mod.rs b/src/gl/mod.rs
+index 488cfd7..3a33370 100644
+--- a/src/gl/mod.rs
++++ b/src/gl/mod.rs
+@@ -16,6 +16,11 @@ pub(crate) mod x11;
+ #[cfg(target_os = "linux")]
+ pub(crate) use self::x11 as platform;
+ 
++#[cfg(target_os = "emscripten")]
++mod emscripten;
++#[cfg(target_os = "emscripten")]
++use emscripten as platform;
++
+ #[cfg(target_os = "macos")]
+ mod macos;
+ #[cfg(target_os = "macos")]
+diff --git a/src/keyboard.rs b/src/keyboard.rs
+index c56abd3..0963f4d 100644
+--- a/src/keyboard.rs
++++ b/src/keyboard.rs
+@@ -17,10 +17,10 @@
+ 
+ //! Keyboard types.
+ 
+-#[cfg(any(target_os = "linux", target_os = "macos"))]
++#[cfg(any(target_os = "linux", target_os = "macos", target_os = "emscripten"))]
+ use keyboard_types::{Code, Location};
+ 
+-#[cfg(any(target_os = "linux", target_os = "macos"))]
++#[cfg(any(target_os = "linux", target_os = "macos", target_os = "emscripten"))]
+ /// Map key code to location.
+ ///
+ /// The logic for this is adapted from InitKeyEvent in TextInputHandler (in the Mozilla
+diff --git a/src/lib.rs b/src/lib.rs
+index 54d57dd..297a84b 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1,3 +1,5 @@
++#[cfg(target_os = "emscripten")]
++mod emscripten;
+ #[cfg(target_os = "macos")]
+ mod macos;
+ #[cfg(target_os = "windows")]
+diff --git a/src/window.rs b/src/window.rs
+index 63e3f49..a844b28 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -8,6 +8,8 @@ use crate::event::{Event, EventStatus};
+ use crate::window_open_options::WindowOpenOptions;
+ use crate::{MouseCursor, Size};
+ 
++#[cfg(target_os = "emscripten")]
++use crate::emscripten as platform;
+ #[cfg(target_os = "macos")]
+ use crate::macos as platform;
+ #[cfg(target_os = "windows")]

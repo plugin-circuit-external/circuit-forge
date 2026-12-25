@@ -1,0 +1,87 @@
+# Porting a NIH-plug plugin
+
+NIH-plug plugins (Rust) build as WCLAPs with their own VIZIA editor, which draws through femtovg on WebGL 2 in the page. Read
+[PORTING.md](../PORTING.md) first, this is only what is special about them.
+
+Tried with one plugin, Polarity SC Dark (`plugin-circuit-external/polarity-sc-dark`, a vendored NIH-plug, VIZIA `patched-2024-05-06`), in
+Chromium, WebKit and Firefox on macOS. egui and iced editors, plugins without an editor, MIDI and polyphonic modulation are **untested**.
+
+| Part | What it does |
+| --- | --- |
+| `cmake/circuit-forge-nih.cmake` | `circuit_forge_nih_module()` and `circuit_forge_nih_editor()`. They run Cargo |
+| `scripts/fetch-rust.sh` | The pinned Rust with both targets, in `.rust` or `CIRCUIT_FORGE_RUST`. `build-port.sh` and CI run it for these ports only |
+| `scripts/nih_crates.py` | Copies and patches the crates, writes the manifest and the lock file Cargo gets |
+| `patches/rust/<name>.patch` | For nih_plug, nih_plug_vizia, vizia, baseview, femtovg |
+| `modules/wclap_nih/plugin.cpp` | Wraps NIH-plug's own CLAP in one with `clap.webview/3`: the page, messages, gestures |
+| `modules/wclap_nih/editor.cpp`, `page/` | The page's end: a second copy of the plugin, without audio, with the real editor |
+| `modules/wclap_nih/rust/wclap_nih` | For the port's Rust code: messages of its own, the user's files, dialogs, downloads |
+| `modules/wclap_nih/rust/nih_plug_vizia` | `nih_plug_vizia` in both halves: the real one in the page, only `ViziaState` in the module |
+| `modules/wclap_nih/rust/open` | the crate `open` for a page: a new tab |
+
+## The port's `wclap/`
+
+`CMakeLists.txt`, as Polarity SC Dark's:
+
+```cmake
+include("${CIRCUIT_FORGE}/cmake/circuit-forge-nih.cmake")
+set(RUST LIBRARY my_plugin PLUGIN "${CMAKE_CURRENT_LIST_DIR}/../plugin" FRAMEWORK "${CMAKE_CURRENT_LIST_DIR}/../framework")
+add_executable(my-plugin)
+if(EMSCRIPTEN)
+    circuit_forge_nih_editor(my-plugin BUNDLE "${BUNDLE}" ${RUST})
+else()
+    circuit_forge_nih_module(my-plugin BUNDLE "${BUNDLE}" ${RUST})
+endif()
+```
+
+`PLUGIN` is the crate's folder, `FRAMEWORK` the folder with `nih_plug` and `nih_plug_vizia`. A plugin that takes them from git has no such
+folder in its checkout: **untested**, it needs a submodule or a download first.
+
+`Cargo.toml` is the manifest for WebAssembly, a `staticlib` with the plugin's own `lib.rs`. `@PORT@` is the checkout, `@CRATES@` the folder
+with the patched crates. Leave out `standalone`, `vst3`, `assert_process_allocs` and what only desktops have (`rfd`, `directories`). Versions come
+from the original's `Cargo.lock`: the build stops if Cargo would choose another one.
+
+`src/` holds the port's Rust code. The plugin's `lib.rs` includes it with `#[path]`, only for WebAssembly:
+
+- `module.rs` takes the place of the plugin's `editor.rs` on `target_os = "wasi"`. It ends in `nih_plug_vizia::create_page_editor()`.
+- `page.rs`, on `target_os = "emscripten"`, feeds the editor what the audio thread would give it, and sends its requests to the module.
+- `messages.rs` is what both say to each other. Types from `FIRST_PLUGIN_TYPE` (64) are the port's.
+
+Parameters, the state, persisted fields and the user's files (`sync_folder()` and the module's folder) need no code in the port.
+
+## What to look for in the plugin
+
+| In the plugin | In the page |
+| --- | --- |
+| `thread::spawn`, `sleep` or a wait in an editor's event | There is one thread and it must not wait: `page::every_frame()`. `cx.spawn` runs its closure at once |
+| `rfd::FileDialog` to save under a new name | `page::ask_file_name()`, which refuses illegal names and says when a file would be replaced |
+| `rfd::FileDialog` to export | `page::save_file()`, a download |
+| `rfd::FileDialog` to open | Not there yet |
+| `directories` | A folder in memory, kept by the module |
+| `triple_buffer`, atomics the audio thread fills | Fill them in `page.rs` from messages |
+| `nih_export_vst3!`, `impl Vst3Plugin` | `#[cfg(not(target_family = "wasm"))]` |
+
+## How it works
+
+- **Module.** NIH-plug's CLAP wrapper runs unchanged but for the patch: `nih_plug_clap_entry()` instead of an exported static, which rustc
+  doesn't export from a static library for Emscripten, background tasks on the main thread, and `try_lock` where it would wait: `parking_lot` can't
+  wait on WebAssembly.
+- **Editor.** `editor.cpp` loads the same plugin in the page through the same CLAP. The editor's changes go to the module as exact plain values;
+  persisted fields as JSON. A gesture that is open when the page closes is ended by the module.
+- **baseview** has an Emscripten backend: one window, the page's canvas, pictures and input called by `webclap-nih.js`.
+- **Input order.** VIZIA queues events, but reads modifiers and the captured view when it handles them. The page draws once before a change of
+  modifiers and a mouse button, so that a quick click or shortcut means what it does natively.
+- **Exceptions.** Rust's library for Emscripten has landing pads of the older kind, the C++ code of the newer. Browsers refuse a module with both, so
+  the link translates them (`--translate-to-exnref`).
+- **Two versions of a crate.** Cargo's `[patch]` has room for one per version, so `nih_crates.py` takes the one the editor needs.
+
+## Another version
+
+If a patch doesn't fit, configuring stops. Apply it by hand to a copy and save the result as `patches/rust/<name>-<anything>.patch`: the first that
+fits completely is taken. Spectrata needs this for `nih_plug` (one hunk in `wrapper.rs`) and for another `baseview` revision.
+
+## Limits
+
+- Two Rust builds with LTO: about 2 GB of memory at most.
+- The host's scale isn't used, the browser's `devicePixelRatio` is.
+- Two very fast synthetic clicks within one picture aren't a double click. People's are.
+- Paste is the browser's paste event, so it works with the keyboard only.

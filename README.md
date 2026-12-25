@@ -21,8 +21,9 @@ checkout in `../wclap-bridge` (or `WCLAP_BRIDGE`) and uses Playwright's browsers
 | `modules/wclap_core/` | the thread-attach shim, linked into every module |
 | `modules/wclap_juce/` | JUCE `AudioProcessor` to CLAP, and JUCE editors in a web page, with OpenGL on WebGL 2: [docs/juce-opengl.md](docs/juce-opengl.md) |
 | `modules/wclap_dpf/` | DPF `Plugin` to CLAP, and DPF editors (DGL, NanoVG) on WebGL in a web page: [docs/dpf.md](docs/dpf.md) |
-| `patches/` | JUCE 8.0.18 and DPF for WebAssembly |
-| `docs/` | OpenGL editors in JUCE, DPF, very large plugins |
+| `modules/wclap_nih/` | NIH-plug plugins (Rust) to CLAP, and their VIZIA editors on WebGL in a web page: [docs/nih-plug.md](docs/nih-plug.md) |
+| `patches/` | JUCE 8.0.18, DPF, and the crates of NIH-plug and VIZIA (`rust/`) for WebAssembly |
+| `docs/` | OpenGL editors in JUCE, DPF, NIH-plug, very large plugins |
 | `test-host/` | a web page that hosts a bundle in one audio worklet |
 | `tools/` | what `check-port.sh` runs |
 
@@ -57,6 +58,8 @@ What you build on has its own terms:
   `juce_opengl_wclap.cpp`.
 - **DPF plugins.** DPF is under the ISC licence, which allows commercial use. `modules/wclap_dpf/plugin.cpp` and our patch
   contain parts of it (`licenses/DPF-ISC.txt`).
+- **NIH-plug plugins.** NIH-plug is under the ISC licence, too, but its VST3 bindings are under the GPL: our modules leave them out.
+  `modules/wclap_nih/rust/nih_plug_vizia` has parts of nih_plug_vizia. The patches in `patches/rust` have the licences of their crates.
 - **[open-webclap](https://github.com/andremichelle/open-webclap)**, MIT: parts of `modules/wclap_juce/`, `test-host/` and the JUCE
   patch come from it (`licenses/open-webclap-MIT.txt`).
 - **Every bundle** lists what is inside and under which licence, written from the build: see [docs/metadata.md](docs/metadata.md).

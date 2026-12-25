@@ -13,7 +13,7 @@ For whoever ports the next one, person or agent. One port at a time, from start 
    you need. The plugin's JUCE is not used, ours is.
 3. **`wclap/` folder.** Copy it from the closest port: RipplerX (JUCE), OB-Xf (JUCE, files and themes, state beside
    parameters), Helm and Dexed (JUCE, banks of programs, the user's files, `sync.h`), Signalsmith Basics (no JUCE, HTML editor), Six Sines (has its own CLAP build: `module.sh`),
-   `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)). Also read [docs/juce-opengl.md](docs/juce-opengl.md)
+   `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)), Polarity SC Dark (NIH-plug with VIZIA: read [docs/nih-plug.md](docs/nih-plug.md)). Also read [docs/juce-opengl.md](docs/juce-opengl.md)
    if a JUCE editor uses `OpenGLContext`, and [docs/large-ports.md](docs/large-ports.md) for anything the size of Surge.
 4. **Fork, commit, push.** The fork is public, in `plugin-circuit-external`. Commit on `wclap`, one sentence, and push only
    that branch, only to our fork. Make `wclap` its default branch and switch its issues off. CI builds and checks it, see below. The same by hand: `scripts/build-port.sh ../<name>`,

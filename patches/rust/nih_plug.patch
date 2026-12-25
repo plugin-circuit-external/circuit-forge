@@ -1,0 +1,196 @@
+diff --git a/src/wrapper/clap.rs b/src/wrapper/clap.rs
+index 8ef4b2a..ee7e6b2 100644
+--- a/src/wrapper/clap.rs
++++ b/src/wrapper/clap.rs
+@@ -130,7 +130,7 @@ macro_rules! nih_export_clap {
+         }
+ 
+         /// The CLAP plugin's entry point.
+-        #[no_mangle]
++        #[cfg_attr(not(target_family = "wasm"), no_mangle)]
+         #[used]
+         pub static clap_entry: $crate::wrapper::clap::clap_plugin_entry =
+             $crate::wrapper::clap::clap_plugin_entry {
+@@ -139,5 +139,12 @@ macro_rules! nih_export_clap {
+                 deinit: Some(self::clap::deinit),
+                 get_factory: Some(self::clap::get_factory),
+             };
++
++        /// In WebAssembly circuit-forge's wrapper has the entry point and passes calls on to this one.
++        #[cfg(target_family = "wasm")]
++        #[no_mangle]
++        pub extern "C" fn nih_plug_clap_entry() -> *const $crate::wrapper::clap::clap_plugin_entry {
++            &clap_entry
++        }
+     };
+ }
+diff --git a/src/wrapper/clap/wrapper.rs b/src/wrapper/clap/wrapper.rs
+index 3b6a63e..c87f7b4 100644
+--- a/src/wrapper/clap/wrapper.rs
++++ b/src/wrapper/clap/wrapper.rs
+@@ -63,7 +63,7 @@ use clap_sys::stream::{clap_istream, clap_ostream};
+ use crossbeam::atomic::AtomicCell;
+ use crossbeam::channel::{self, SendTimeoutError};
+ use crossbeam::queue::ArrayQueue;
+-use parking_lot::Mutex;
++use parking_lot::{Mutex, MutexGuard};
+ use std::any::Any;
+ use std::borrow::Borrow;
+ use std::collections::{HashMap, HashSet, VecDeque};
+@@ -335,6 +335,20 @@ impl<P: ClapPlugin> EventLoop<Task<P>, Wrapper<P>> for Wrapper<P> {
+         }
+     }
+ 
++    #[cfg(target_family = "wasm")]
++    fn schedule_background(&self, task: Task<P>) -> bool {
++        // A web page may not be able to start threads: the host's main thread does the work. Never at once, as
++        // the caller may hold a lock the task needs.
++        let success = self.tasks.push(task).is_ok();
++        if success {
++            let host = &self.host_callback;
++            unsafe_clap_call! { host=>request_callback(&**host) };
++        }
++
++        success
++    }
++
++    #[cfg(not(target_family = "wasm"))]
+     fn schedule_background(&self, task: Task<P>) -> bool {
+         self.background_thread
+             .borrow()
+@@ -721,12 +735,40 @@ impl<P: ClapPlugin> Wrapper<P> {
+             .map(Mutex::new);
+ 
+         // Same with the background thread
+-        *wrapper.background_thread.borrow_mut() =
+-            Some(BackgroundThread::get_or_create(Arc::downgrade(&wrapper)));
++        #[cfg(not(target_family = "wasm"))]
++        {
++            *wrapper.background_thread.borrow_mut() =
++                Some(BackgroundThread::get_or_create(Arc::downgrade(&wrapper)));
++        }
+ 
+         wrapper
+     }
+ 
++    /// Lock the plugin outside of the process call.
++    fn lock_plugin(&self) -> MutexGuard<'_, P> {
++        // `parking_lot` can't wait on WebAssembly, it panics
++        #[cfg(target_family = "wasm")]
++        loop {
++            if let Some(plugin) = self.plugin.try_lock() {
++                return plugin;
++            }
++            thread::sleep(Duration::from_micros(100));
++        }
++
++        #[cfg(not(target_family = "wasm"))]
++        self.plugin.lock()
++    }
++
++    /// Lock the plugin in the process call. The audio thread of a browser is not allowed to wait: `None` while the main
++    /// thread reinitializes the plugin after loading state.
++    fn lock_plugin_for_process(&self) -> Option<MutexGuard<'_, P>> {
++        #[cfg(target_family = "wasm")]
++        return self.plugin.try_lock();
++
++        #[cfg(not(target_family = "wasm"))]
++        Some(self.plugin.lock())
++    }
++
+     fn make_gui_context(self: Arc<Self>) -> Arc<WrapperGuiContext<P>> {
+         Arc::new(WrapperGuiContext {
+             wrapper: self,
+@@ -1806,7 +1848,7 @@ impl<P: ClapPlugin> Wrapper<P> {
+         if let Some(buffer_config) = buffer_config {
+             // NOTE: This needs to be dropped after the `plugin` lock to avoid deadlocks
+             let mut init_context = self.make_init_context();
+-            let mut plugin = self.plugin.lock();
++            let mut plugin = self.lock_plugin();
+ 
+             // See above
+             success = permit_alloc(|| {
+@@ -1891,7 +1933,7 @@ impl<P: ClapPlugin> Wrapper<P> {
+ 
+         // NOTE: This needs to be dropped after the `plugin` lock to avoid deadlocks
+         let mut init_context = wrapper.make_init_context();
+-        let mut plugin = wrapper.plugin.lock();
++        let mut plugin = wrapper.lock_plugin();
+         if plugin.initialize(&audio_io_layout, &buffer_config, &mut init_context) {
+             // NOTE: `Plugin::reset()` is called in `clap_plugin::start_processing()` instead of in
+             //       this function
+@@ -1914,7 +1956,7 @@ impl<P: ClapPlugin> Wrapper<P> {
+         check_null_ptr!((), plugin, (*plugin).plugin_data);
+         let wrapper = &*((*plugin).plugin_data as *const Self);
+ 
+-        wrapper.plugin.lock().deactivate();
++        wrapper.lock_plugin().deactivate();
+     }
+ 
+     unsafe extern "C" fn start_processing(plugin: *const clap_plugin) -> bool {
+@@ -1929,7 +1971,12 @@ impl<P: ClapPlugin> Wrapper<P> {
+ 
+         // To be consistent with the VST3 wrapper, we'll also reset the buffers here in addition to
+         // the dedicated `reset()` function.
+-        process_wrapper(|| wrapper.plugin.lock().reset());
++        process_wrapper(|| {
++            // Reinitializing resets as well
++            if let Some(mut plugin) = wrapper.lock_plugin_for_process() {
++                plugin.reset();
++            }
++        });
+ 
+         true
+     }
+@@ -1945,7 +1992,12 @@ impl<P: ClapPlugin> Wrapper<P> {
+         check_null_ptr!((), plugin, (*plugin).plugin_data);
+         let wrapper = &*((*plugin).plugin_data as *const Self);
+ 
+-        process_wrapper(|| wrapper.plugin.lock().reset());
++        process_wrapper(|| {
++            // Reinitializing resets as well
++            if let Some(mut plugin) = wrapper.lock_plugin_for_process() {
++                plugin.reset();
++            }
++        });
+     }
+ 
+     unsafe extern "C" fn process(
+@@ -2236,7 +2288,6 @@ impl<P: ClapPlugin> Wrapper<P> {
+                 }
+ 
+                 let result = if buffer_is_valid {
+-                    let mut plugin = wrapper.plugin.lock();
+                     // SAFETY: Shortening these borrows is safe as even if the plugin overwrites the
+                     //         slices (which it cannot do without using unsafe code), then they
+                     //         would still be reset on the next iteration
+@@ -2244,10 +2295,25 @@ impl<P: ClapPlugin> Wrapper<P> {
+                         inputs: buffers.aux_inputs,
+                         outputs: buffers.aux_outputs,
+                     };
+-                    let mut context = wrapper.make_process_context(transport);
+-                    let result = plugin.process(buffers.main_buffer, &mut aux, &mut context);
+-                    wrapper.last_process_status.store(result);
+-                    result
++                    match wrapper.lock_plugin_for_process() {
++                        Some(mut plugin) => {
++                            let mut context = wrapper.make_process_context(transport);
++                            let result =
++                                plugin.process(buffers.main_buffer, &mut aux, &mut context);
++                            wrapper.last_process_status.store(result);
++                            result
++                        }
++                        None => {
++                            for buffer in
++                                std::iter::once(buffers.main_buffer).chain(aux.outputs.iter_mut())
++                            {
++                                for channel in buffer.as_slice() {
++                                    channel.fill(0.0);
++                                }
++                            }
++                            ProcessStatus::Normal
++                        }
++                    }
+                 } else {
+                     ProcessStatus::Normal
+                 };

@@ -1,0 +1,13 @@
+# Stands in for the `open` crate in the page
+[package]
+name = "wclap_nih_open"
+version = "3.2.0"
+edition = "2021"
+license = "MIT"
+description = "Opens links of an editor in a new tab"
+
+[lib]
+name = "open"
+
+[dependencies]
+wclap_nih = { path = "../wclap_nih" }

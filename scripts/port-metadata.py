@@ -19,6 +19,8 @@ import sys
 import tomllib
 from pathlib import Path
 
+import rust_metadata
+
 FORGE = Path(__file__).resolve().parent.parent
 TOOLS = Path(os.path.realpath(FORGE / ".toolchains"))
 SCHEMA = FORGE / "schema/webclap-metadata.schema.json"
@@ -314,7 +316,14 @@ def main():
         text = "\n\n".join(file.read_text().strip() for file in RUNTIME[item]["files"])
         components.append({"name": item, "kind": "runtime", "copyright": copyrights(text), "text": text,
                            **{key: value for key, value in RUNTIME[item].items() if key != "files"}})
+    crates, problems = rust_metadata.components(builds, port, bundle, declared, copyrights)
+    unknown.update(problems)
+    components += crates
     for entry in declared:
+        if (entry.get("crates") or entry.get("files")) and not entry.get("used"):
+            unknown.add(f"wclap/port.toml: no crate or file of \"{entry['name']}\" is in the build")
+        if entry.get("crates"):
+            continue
         if entry["folders"] and not entry.get("used"):
             unknown.add(f"wclap/port.toml: nothing of \"{entry['name']}\" is in the build")
         text = "\n\n".join(entry.get("copyright", []) + [notice(port, file) for file in entry.get("notice", [])])
@@ -326,8 +335,8 @@ def main():
                            "copyright": entry.get("copyright") or copyrights(text), "text": text})
     if unknown:
         fail(f"{name}: add these to wclap/port.toml, as [[component]] or, for the plugin's own code, in own:", *sorted(unknown))
-    # The same library from two places, such as DPF and the kit's patched copy of it
-    components = list({(c["name"], c["text"]): c for c in sorted(components, key=lambda c: bool(c.get("revision")))}.values())
+    # The same library from two places, such as DPF and the kit's patched copy of it. Of a crate there can be two versions
+    components = list({(c["name"], c["text"], c.get("revision") if c in crates else ""): c for c in sorted(components, key=lambda c: bool(c.get("revision")))}.values())
     components.sort(key=lambda component: component["name"].lower())
 
     upstream = config.get("upstream")  # none: your own plugin, not a port

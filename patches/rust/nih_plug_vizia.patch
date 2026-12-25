@@ -1,0 +1,17 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index aafefa4..edbe8d5 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -57,9 +57,10 @@ where
+         // TODO: We can't get the size of the window when baseview does its own scaling, so if the
+         //       host does not set a scale factor on Windows or Linux we should just use a factor of
+         //       1. That may make the GUI tiny but it also prevents it from getting cut off.
+-        #[cfg(target_os = "macos")]
++        //       A web page follows the browser's pixel ratio, which changes with its zoom.
++        #[cfg(any(target_os = "macos", target_os = "emscripten"))]
+         scaling_factor: AtomicCell::new(None),
+-        #[cfg(not(target_os = "macos"))]
++        #[cfg(not(any(target_os = "macos", target_os = "emscripten")))]
+         scaling_factor: AtomicCell::new(Some(1.0)),
+ 
+         emit_parameters_changed_event: Arc::new(AtomicBool::new(false)),
