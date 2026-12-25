@@ -81,6 +81,8 @@ fits completely is taken. Spectrata needs this for `nih_plug` (one hunk in `wrap
 
 ## Limits
 
+- `assert_process_allocs` works in native debug builds only, so nothing in a WebCLAP notices an allocation in `process`. Polarity SC Dark's was checked with a module that
+  counts them (`-Wl,--wrap=malloc` and so on), with the editor open: a feature the editor starts, curve matching, allocated on the audio thread.
 - Two Rust builds with LTO: about 2 GB of memory at most.
 - The host's scale isn't used, the browser's `devicePixelRatio` is.
 - Two very fast synthetic clicks within one picture aren't a double click. People's are.

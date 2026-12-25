@@ -42,7 +42,10 @@ function startWebclapNih({onReady, onError} = {}) {
     // Exact device pixels where the browser tells them: rounding would blur the picture at zoom levels such as 110 %
     const fallbackSize = () => [Math.round(canvas.clientWidth * devicePixelRatio), Math.round(canvas.clientHeight * devicePixelRatio)]
     const updateSize = () => {
-        const [width, height] = wanted || fallbackSize()
+        const estimate = fallbackSize()
+        // The observer comes a little later than a new devicePixelRatio, and Chromium's emulated displays tell it points
+        const isExact = wanted && wanted.every((n, i) => Math.abs(n - estimate[i]) <= devicePixelRatio + 1)
+        const [width, height] = isExact ? wanted : estimate
         const now = [width, height, devicePixelRatio].join()
         if (now === size || !width || !height) return
         size = now
