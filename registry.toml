@@ -219,13 +219,13 @@ upstream = "https://github.com/DISTRHO/MVerb"
 license = "GPL-3.0"
 framework = "dpf"
 type = "effect"
-wave = "gl"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 62
 commit = "5ae9f57164"
 kloc = 1.6
 risks = ["opengl"]
-note = "editor on DPF's OpenGL window"
+note = "the five programs can't be chosen, as in the original's CLAP"
 
 [[plugin]]
 name = "DISTRHO Mini Series"
