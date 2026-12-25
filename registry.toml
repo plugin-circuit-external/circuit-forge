@@ -606,11 +606,12 @@ upstream = "https://github.com/unevens/Curvessor"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 58
 commit = "f3c0df3311"
 kloc = 1.7
+note = "finished module compared with the original engine bit for bit"
 
 [[plugin]]
 name = "ZL Warm"
