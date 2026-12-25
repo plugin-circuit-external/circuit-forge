@@ -350,14 +350,14 @@ upstream = "https://github.com/ArdenButterfield/Maim"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 396
 release = "v1.1.1"
 commit = "985ed20943"
 kloc = 5.6
 risks = ["url"]
-note = "bundles the LAME and Blade MP3 encoders: check their licences"
+note = "without the BladeEnc encoder: projects that use it play with LAME"
 
 [[plugin]]
 name = "ChowMatrix"
