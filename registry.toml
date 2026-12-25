@@ -333,12 +333,13 @@ upstream = "https://github.com/vvvar/PeakEater"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 481
 release = "v0.8.2"
 commit = "a99b8db4e6"
 kloc = 3.5
+note = "compared with the original engine bit for bit"
 
 [[plugin]]
 name = "Maim"
