@@ -10,7 +10,8 @@
 const QUANTUM = 128
 const EVENT_SLOT = 48         // bytes per input event slot (the largest event we send, clap_event_param_value)
 const MAX_EVENTS = 512
-const SCRATCH_BYTES = 1 << 20 // for page messages and state blobs
+const SCRATCH_BYTES = 1 << 20 // for page messages and state blobs; larger ones get their own memory
+const MAX_MESSAGE_BYTES = 1 << 26
 
 const EVENT = {NOTE_ON: 0, NOTE_OFF: 1, NOTE_CHOKE: 2, PARAM_VALUE: 5, GESTURE_BEGIN: 7, GESTURE_END: 8, MIDI: 10}
 const EXT = {
@@ -226,7 +227,13 @@ class ClapHost extends AudioWorkletProcessor {
         this.view.setUint32(ptr, index, true)
     }
     copyIn(bytes) {
-        if (bytes.byteLength > SCRATCH_BYTES) throw new Error(`message too large: ${bytes.byteLength}`)
+        if (bytes.byteLength > MAX_MESSAGE_BYTES) throw new Error(`message too large: ${bytes.byteLength}`)
+        if (bytes.byteLength > this.scratchBytes) { // the smaller one is never freed: a host's malloc is all we have
+            const ptr = this.alloc(bytes.byteLength)
+            if (!ptr) throw new Error(`no memory for a message: ${bytes.byteLength}`)
+            this.scratch = ptr
+            this.scratchBytes = bytes.byteLength
+        }
         this.u8.set(new Uint8Array(bytes), this.scratch)
         return this.scratch
     }
@@ -454,6 +461,7 @@ class ClapHost extends AudioWorkletProcessor {
         v.setUint32(this.processPtr + 32, this.inEvents, true)
         v.setUint32(this.processPtr + 36, this.outEvents, true)
         this.scratch = this.alloc(SCRATCH_BYTES)
+        this.scratchBytes = SCRATCH_BYTES
         this.textPtr = this.alloc(256)
         this.valuePtr = this.alloc(8)
         this.infoPtr = this.alloc(1320)

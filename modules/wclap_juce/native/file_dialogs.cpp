@@ -87,7 +87,7 @@ private:
         if (! name.containsChar ('.'))
             name << owner.filters.upToFirstOccurrenceOf (";", false, false).fromLastOccurrenceOf (".", true, false).removeCharacters ("*");
 
-        owner.finished ({ URL (getFolder().getChildFile (name)) }); // deletes this
+        owner.finished ({ URL (File (getFolder().getFullPathName() + "/" + name)) }); // deletes this
 
         for (const auto& file : getFolder().findChildFiles (File::findFiles, true))
         {

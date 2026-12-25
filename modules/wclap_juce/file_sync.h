@@ -64,7 +64,7 @@ public:
         if (const auto known = kept.find (path); known != kept.end())
             return known->second;
         juce::MemoryBlock contents;
-        root.getChildFile (juce::String::fromUTF8 (path.data(), (int) path.size())).loadFileAsData (contents);
+        getFile (juce::String::fromUTF8 (path.data(), (int) path.size())).loadFileAsData (contents);
         return contents;
     }
 
@@ -113,8 +113,10 @@ public:
             return {};
 
         const auto name = juce::String::fromUTF8 (reinterpret_cast<const char*> (reader.p), (int) length);
-        const auto file = root.getChildFile (name);
-        if (name.isEmpty() || juce::File::isAbsolutePath (name) || ! file.isAChildOf (root)) // never leaves the folder
+        if (const auto parts = juce::StringArray::fromTokens (name, "/", {}); parts.contains ("..") || parts.contains (".") || parts.contains (""))
+            return {}; // never leaves the folder
+        const auto file = getFile (name);
+        if (! file.isAChildOf (root))
             return {};
         const auto path = file.getRelativePathFrom (root).toStdString();
 
@@ -140,6 +142,9 @@ public:
     }
 
 private:
+    // getChildFile() takes a name that starts with "~" for an absolute path
+    juce::File getFile (const juce::String& path) const { return juce::File (root.getFullPathName() + "/" + path); }
+
     // In wasm the time has whole seconds: a second change within one that keeps the size is missed.
     static Entry describe (const juce::File& file) { return { file.getSize(), file.getLastModificationTime().toMilliseconds() }; }
 
