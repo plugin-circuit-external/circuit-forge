@@ -238,7 +238,8 @@ def main():
     declared = [{**entry, "folders": [port / path for path in entry.get("paths", [])]} for entry in config.get("component", [])]
     own = [port / path for path in config.get("own", [])]
     folders, runtime, unknown = {}, set(), set()
-    for path in sorted(set().union(copied_files(port, bundle), *map(files_of, builds))):
+    paths = sorted(set().union(copied_files(port, bundle), *map(files_of, builds)))
+    for path in paths:
         entry = max((e for e in declared if any(inside(path, folder) for folder in e["folders"])),
                     key=lambda e: max(len(folder.parts) for folder in e["folders"] if inside(path, folder)), default=None)
         if entry is not None:
@@ -305,7 +306,7 @@ def main():
                                "url": "https://dejavu-fonts.github.io", "text": text})
     # A few lines inside of other libraries, with a notice of their own that those libraries' licence files leave out
     if any(path.name in ("fontstash.h", "json.hpp", "serializer.hpp", "filesystem.hpp") and "hoehrmann" in path.read_text(errors="replace").lower()
-           for paths in folders.values() for path in paths):
+           for path in paths):
         text = (FORGE / "licenses/utf8-decoder.txt").read_text().strip()
         components.append({"name": "Flexible and Economical UTF-8 Decoder", "kind": "library", "license": "MIT", "copyright": copyrights(text),
                            "url": "https://bjoern.hoehrmann.de/utf-8/decoder/dfa/", "text": text})
