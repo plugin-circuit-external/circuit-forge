@@ -77,9 +77,11 @@ endfunction()
 # circuit_forge_binary_data(<out var> <namespace> <file>...): JUCE-style BinaryData without juceaide
 function(circuit_forge_binary_data out namespace)
     set(dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    string(REPLACE ";" "\n" list "${ARGN}") # in a file: thousands of names are too long for a command
+    file(GENERATE OUTPUT "${dir}/${namespace}.txt" CONTENT "${list}\n")
     add_custom_command(OUTPUT "${dir}/${namespace}.h" "${dir}/${namespace}.cpp"
-        COMMAND python3 "${CIRCUIT_FORGE_ROOT}/scripts/binary_data.py" "${dir}" ${namespace} ${ARGN}
-        DEPENDS ${ARGN} "${CIRCUIT_FORGE_ROOT}/scripts/binary_data.py" VERBATIM)
+        COMMAND python3 "${CIRCUIT_FORGE_ROOT}/scripts/binary_data.py" "${dir}" ${namespace} "@${dir}/${namespace}.txt"
+        DEPENDS ${ARGN} "${dir}/${namespace}.txt" "${CIRCUIT_FORGE_ROOT}/scripts/binary_data.py" VERBATIM)
     set(${out} "${dir}/${namespace}.cpp" "${dir}/${namespace}.h" PARENT_SCOPE)
 endfunction()
 

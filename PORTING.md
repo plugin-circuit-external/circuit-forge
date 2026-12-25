@@ -17,7 +17,7 @@ For whoever ports the next one, person or agent. One port at a time, from start 
    if a JUCE editor uses `OpenGLContext`, and [docs/large-ports.md](docs/large-ports.md) for anything the size of Surge.
 4. **Fork, commit, push.** The fork is public, in `plugin-circuit-external`. Commit on `wclap`, one sentence, and push only
    that branch, only to our fork. Make `wclap` its default branch and switch its issues off. CI builds and checks it, see below. The same by hand: `scripts/build-port.sh ../<name>`,
-   `scripts/check-port.sh build/bundles/<name>.wclap` (with `WCLAP_BRIDGE` if our bridge isn't beside the kit). Never open a pull request or an issue at the original: a person does.
+   `scripts/check-port.sh build/bundles/<name>.wclap` (with `WCLAP_BRIDGE` if our bridge isn't beside the kit, also for `port-metadata.sh`). Never open a pull request or an issue at the original: a person does.
 5. **Look at the editor.** Required before a release: put the screenshots of the check (artifact `checks`, or
    `build/checks/<name>/`) beside a picture of the original, from its website, manual or README, and go through it part by
    part. Every knob, image, text and meter has to be there. The check itself doesn't notice missing knobs. Write down in the
@@ -25,7 +25,8 @@ For whoever ports the next one, person or agent. One port at a time, from start 
    `createComponentSnapshot`.
 6. **Use it.** Presets, saving and loading, menus, import and export, settings that aren't parameters.
    What works, what doesn't and what was changed goes into `wclap/NOTES.md`.
-7. **Compare the sound.** Required before a release if anything in the engine was changed, see "Done means".
+7. **Compare the sound.** Required before a release if anything in the engine was changed, see "Done means" and
+   [docs/compare-sound.md](docs/compare-sound.md).
 8. **Release** through CI, then download it, run it once, and set the entry to `passed`.
 
 Changes to the plugin's own sources stay few and small, and general enough to offer upstream. Don't change its sound,
@@ -97,6 +98,7 @@ take the next one.
 | Symptom | Cause and fix |
 | --- | --- |
 | The first native load takes minutes and many GB | One huge function. Usually start-up code: a `static const` table in a header, copied into every source file. Make it `inline`, build it in small `noinline` functions. OB-Xf went from 13.6 GB to 0.3 GB |
+| The same, and the processor has hundreds of parameters | Its constructor: `ParameterLayout` built from hundreds of arguments, and the clean-up code for as many members. Hand the parameters over as one array and make the constructor `noexcept`; Odin 2 needed both and went from 7.6 GB to 0.2 GB |
 | Silent, or empty parameter ids, after making such a table `inline` | It is now built before the `static` strings it uses. Make those `inline` too |
 | An editor setting has no effect on the sound | It isn't a parameter and the plugin doesn't report it. Compare it in `wclap_ui_frame` and call `updateHostDisplay` with `withNonParameterStateChanged` (OB-Xf's `editor.cpp`) |
 | Parameter changes pile up in the editor | The plugin applies them in `processBlock`, which never runs there. Drain the queue in `wclap_ui_frame` |
@@ -110,7 +112,10 @@ take the next one.
 | Presets, A/B or locks in the open editor are wrong after loading a state | They aren't parameters. Compare them once per frame in `wclap_ui_frame`, and build an editor anew that reads them only when it is made (Room Reverb's `editor.cpp`) |
 | "loading the saved state … didn't bring the parameters back" | The state is wrong, or a module without JUCE or DPF doesn't call the host's `params.rescan` after loading |
 | `getParameters()` in `editor.cpp` doesn't compile | The plugin hides it with its own. `processor->juce::AudioProcessor::getParameters()` works everywhere |
-| `undefined symbol: setjmp` in `module.wasm` | Images or dialogs are linked into it. Leave the editor's sources and `juce_gui_*` users out with a define |
+| `undefined symbol: setjmp` in `module.wasm` | Images or dialogs are linked into it, one `AlertWindow` call is enough. Leave the editor's sources and `juce_gui_*` users out with a define |
+| A question in the editor is answered with no at once | Dialogs that block don't exist here. Use the asynchronous ones and go on in their callback (Odin 2's `Helpers::confirm`) |
+| Images missing in the editor | They are scaled on threads. Scale each when it is first drawn (Odin 2's `UIAssetManager`) |
+| A preset sounds different with the editor closed | The original applies part of it in editor code. Do that in the processor |
 | A folder list in the editor stays empty | It is read by a `TimeSliceThread`, and the editor has no threads. If `startThread()` fails, call the clients from a timer (Dexed's `CartManager`) |
 | It builds here, but a file is missing in CI | The original's `.gitignore` covers it: `git status --ignored`, then `git add -f` |
 | MIDI output, sysex from the host | The kit has neither. Say so in the notes, and don't let the plugin build messages nobody gets |

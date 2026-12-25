@@ -1,15 +1,15 @@
 /*
-    juce_webclap: the UI side of the split-UI message protocol (see PLAN.md, "Message protocol").
+    juce_webclap: the UI side of the split-UI message protocol (see protocol.h).
 
     The editor talks to a stand-in AudioProcessor in the UI module. ProcessorBridge listens to that processor
     and turns parameter changes, gestures and state changes into binary frames for the DSP side, and applies
     frames from the DSP side (automation, preset loads) back to the stand-in, so attachments update the editor.
 
-    The frames are defined in juce_webclap_protocol.h.
+    The frames are defined in protocol.h.
 
     Editors with an on-screen keyboard play into their processor's MidiKeyboardState; forwardKeyboard() sends
     those notes to the DSP side. What else a port's editor exchanges goes through sendPluginFrame() and
-    onPluginFrame (the DSP side is a PageExtension, see juce_webclap_clap.h).
+    onPluginFrame (the DSP side is a PageExtension, see plugin.h).
 
     Parameter ids are CLAP ids. For JUCE parameters with an id this is the id's String::hashCode(), which is
     what clap-juce-extensions uses, so a host that automates CLAP ids talks about the same parameters.
@@ -241,6 +241,7 @@ public:
                     continue;
 
                 remoteValues[event.id] = event.value;
+                remoteState.reset(); // no longer what the DSP side has: the same preset chosen again is news
                 protocol::Writer w (protocol::param);
                 w.u32 (event.id);
                 w.f64 (event.value);
@@ -334,6 +335,11 @@ private:
         if (auto* parameter = findParameter (id))
         {
             const auto v = (float) jlimit (0.0, 1.0, value);
+
+            // As above. An echo of what this page sent changes nothing, or a page and its module could answer each other for ever
+            if (const auto known = remoteValues.find (id); known == remoteValues.end() || ! approximatelyEqual ((float) known->second, v))
+                remoteState.reset();
+
             remoteValues[id] = v;
 
             if (! approximatelyEqual (parameter->getValue(), v))
