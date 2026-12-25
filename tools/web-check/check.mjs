@@ -254,6 +254,8 @@ async function dragMap(browser, index, density, grid, points, giveUp) {
 async function sameAtDensity2(browser, index, grid) {
     const points = grid => Array.from({length: (grid.rows - 1) * 11}, (_, i) => [Math.floor(i / 11) + 1, i % 11 + 1])
     let first = await dragMap(browser, index, 1, grid, points(grid), 30)
+    if (!first.map.size) // only a finer grid may hit small controls at the bottom
+        first = await dragMap(browser, index, 1, grid, points(grid).reverse(), 30)
     // A button near the top hides the controls, or they are at the bottom. Or a double click switched something on and off again
     for (const other of [GRIDS[0], ...GRIDS.filter(g => g !== GRIDS[0] && g !== grid)]) if (!first.map.size)
         first = await dragMap(browser, index, 1, grid = other, other === GRIDS[0] ? points(grid).reverse() : points(grid), 90)
