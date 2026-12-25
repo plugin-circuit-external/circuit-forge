@@ -623,13 +623,13 @@ upstream = "https://github.com/ZL-Audio/ZLWarm"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 51
 release = "0.2.1"
 commit = "48093f38c0"
 kloc = 6.5
-note = "archived upstream"
+note = "Open Sans replaces the original's font MiSans, which has no free licence"
 
 [[plugin]]
 name = "ZL Limiter"
