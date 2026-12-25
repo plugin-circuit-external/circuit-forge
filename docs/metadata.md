@@ -44,6 +44,9 @@ paths = ["libs/lua"]
 notice = ["libs/lua/src/lua.h:420-441"]    # a file, lines of it, or kit:licenses/fonts/OFL-1.1.txt
 ```
 
+`version = "1.0.0"` before the first `[…]` is for a port of a commit that is newer than the original's last tag and declares a version
+of its own. Otherwise the tag counts.
+
 A port with several bundles has a `[bundle.<name>]` for each, with what differs there: usually `title` and `description`.
 
 `notice` of a source file without lines takes its first comment. Without `notice`, the entry only corrects the name, licence

@@ -297,6 +297,12 @@ def main():
             "url": known.get("url") or (web_url(git(folder, "remote", "get-url", "origin")) if own_repository else ""),
             "revision": known.get("revision") or (git(folder, "rev-parse", "HEAD") if own_repository else ""),
             "note": known.get("note", ""), "text": "\n\n".join(file.read_text(errors="replace").strip() for file in files)})
+    # DGL's Resources.cpp is this font as an array: neither its name nor DPF's licence file says so
+    for path in {path for paths in folders.values() for path in paths if path.name == "Resources.cpp"}:
+        if (file := path.parent / "resources/LICENSE-DejaVuSans.ttf.txt").is_file():
+            text = file.read_text(errors="replace").strip()
+            components.append({"name": "DejaVu Sans", "kind": "font", "license": "Bitstream-Vera AND LicenseRef-Public-Domain", "copyright": copyrights(text),
+                               "url": "https://dejavu-fonts.github.io", "text": text})
     for item in sorted(runtime):
         text = "\n\n".join(file.read_text().strip() for file in RUNTIME[item]["files"])
         components.append({"name": item, "kind": "runtime", "copyright": copyrights(text), "text": text,

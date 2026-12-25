@@ -50,7 +50,11 @@ function startWebclapDpf({highDpi = true, onReady, onError} = {}) {
     }
 
     canvas.addEventListener("contextmenu", e => e.preventDefault())
-    canvas.addEventListener("pointerdown", e => canvas.focus({preventScroll: true}))
+    canvas.addEventListener("pointerdown", e => {
+        canvas.focus({preventScroll: true})
+        // Ctrl and click is the context menu on a Mac: without this, such a drag ends at the page's edge
+        canvas.setPointerCapture(e.pointerId)
+    })
     // The browser keeps its own shortcuts, and undo and redo in the host's window stay the host's
     window.addEventListener("keydown", e => {
         if (e.key === "F5" || e.key === "F12" || (e.metaKey || e.ctrlKey) && /^[rwtlqn]$/i.test(e.key)) e.stopImmediatePropagation()
