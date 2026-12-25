@@ -435,14 +435,14 @@ upstream = "https://github.com/Chowdhury-DSP/ChowKick"
 license = "BSD-3-Clause"
 framework = "juce-cmake"
 type = "instrument"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 211
 release = "v1.2.0"
 commit = "4a11869c96"
 kloc = 3.2
 risks = ["url"]
-note = "editor is built with foleys_gui_magic"
+note = "with ffAudio's BSD version of foleys_gui_magic; without MTS-ESP"
 
 [[plugin]]
 name = "Valentine"
