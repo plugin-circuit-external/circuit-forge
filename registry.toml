@@ -567,13 +567,13 @@ upstream = "https://github.com/ZL-Audio/ZLInflator"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 63
 release = "0.3.0"
 commit = "b71bf485eb"
 kloc = 3.9
-note = "archived upstream"
+note = "native build compared with the original engine bit for bit"
 
 [[plugin]]
 name = "stftPitchShift"
