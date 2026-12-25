@@ -212,7 +212,7 @@ function buildParams(params) {
             paramsView.append(Object.assign(document.createElement("div"), {className: "module", textContent: module || "—"}))
         }
         const root = document.createElement("div")
-        root.className = "param"
+        root.className = p.flags & 8 ? "param output" : "param" // CLAP_PARAM_IS_READONLY, such as a meter
         const name = Object.assign(document.createElement("span"), {className: "name", textContent: p.name})
         const range = Object.assign(document.createElement("input"), {type: "range", min: p.min, max: p.max,
             step: (p.flags & 1) ? 1 : (p.max - p.min) / 1000, value: p.value})

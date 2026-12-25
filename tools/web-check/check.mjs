@@ -184,8 +184,12 @@ async function dragAt(page, box, grid, row, column) {
     await page.mouse.move(x + 6, y + grid.distance, {steps: 4})
     await page.mouse.up()
 }
+
+// The parameters' values without those that the plugin puts out: a meter changes by itself, with or without a drag
+const inputs = page => page.evaluate(() => [...document.querySelectorAll("#params .param:not(.output)")].map(p => p.textContent.replace(/\n/g, " ")).join("\n"))
+
 async function dragSomething(page) {
-    const values = () => page.locator("#params").innerText()
+    const values = () => inputs(page)
     const before = await values(), box = await page.locator("#plugin").boundingBox()
     if (!box) return null
     for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < 12; column++) {
@@ -200,7 +204,7 @@ async function dragSomething(page) {
 // Saves the state, changes a parameter in the editor and loads the state again, with the editor open: some editors are built anew
 // for that and crash. Returns what went wrong, and the grid that dragged something.
 async function dragAndRestore(page) {
-    const values = () => page.locator("#params").innerText()
+    const values = () => inputs(page)
     const info = page.locator("#stateInfo"), before = await values()
     await page.locator("#saveState").click()
     await page.waitForFunction(() => /^save/.test(document.getElementById("stateInfo").textContent), null, {timeout: 20000})
@@ -225,7 +229,7 @@ async function dragMap(browser, index, density, grid, points, giveUp) {
     await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
     await openEditor(page)
     await page.waitForTimeout(3000)
-    const values = () => page.evaluate(() => [...document.querySelectorAll("#params .param")].map(p => p.textContent))
+    const values = async () => (await inputs(page)).split("\n")
     const box = await page.locator("#plugin").boundingBox(), map = new Map(), reactions = [] // ms
     let before = await values()
     const started = Date.now(), dragged = []
