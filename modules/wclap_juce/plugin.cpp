@@ -14,6 +14,7 @@
 #include <clap/clap.h>
 #include <clap/ext/draft/webview.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -183,6 +184,12 @@ private:
     bool receive (const void* data, size_t size);
     void sendSnapshot();
     void sendState();
+    /** After a call of the host: what waits for runMainThread must not wait for the next block, audio may be stopped. */
+    void requestMainThread()
+    {
+        if (timerId == CLAP_INVALID_ID && (latencyChanged || stateChanged || stateChangedByPage || infoChanged) && ! callbackPending.exchange (true))
+            host->request_callback (host);
+    }
     void send (const protocol::Writer& w)
     {
         if (hostWebview != nullptr)
@@ -208,6 +215,10 @@ private:
     void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int index) override { gesture (index, true); }
     void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int index) override { gesture (index, false); }
     void gesture (int index, bool begin);
+
+    // main thread
+    void pageGesture (clap_id id, bool begin);
+    void endPageGestures(); // the editor can close while the user holds a knob
     void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& details) override;
 
     Parameter* find (clap_id id)
@@ -251,6 +262,7 @@ private:
     std::atomic<bool> pageOpen { false }; // written on the main thread
 
     // main thread
+    std::vector<clap_id> heldByPage;
     clap_id timerId = CLAP_INVALID_ID;
     uint32_t width = 0, height = 0;
     int latency = 0;
@@ -412,7 +424,11 @@ struct Extensions
             return true;
         },
         [] (const clap_plugin_t*, const char* api, bool isFloating) { return ! isFloating && isWebview (api); },
-        [] (const clap_plugin_t* p) { self (p).pageOpen = false; },
+        [] (const clap_plugin_t* p)
+        {
+            self (p).pageOpen = false;
+            self (p).endPageGestures();
+        },
         [] (const clap_plugin_t*, double) { return false; },
         [] (const clap_plugin_t* p, uint32_t* width, uint32_t* height)
         {
@@ -645,36 +661,32 @@ void Plugin::readEvents (const clap_input_events_t& events, bool withNotes)
 
 void Plugin::writeEvents (const clap_output_events_t& events)
 {
-    const auto writeValues = [&]
+    const auto writeValue = [&] (Parameter& p)
     {
-        if (! anyForHost.exchange (false))
+        if (! p.tellHost.exchange (false))
             return;
-        for (size_t i = 0; i < numParameters; ++i)
-        {
-            auto& p = parameters[i];
-            if (! p.tellHost.exchange (false))
-                continue;
-            clap_event_param_value_t event {};
-            event.header = { sizeof (event), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 };
-            event.param_id = p.id;
-            event.note_id = event.port_index = event.channel = event.key = -1;
-            event.value = hostValue (*p.parameter);
-            events.try_push (&events, &event.header);
-        }
+        clap_event_param_value_t event {};
+        event.header = { sizeof (event), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0 };
+        event.param_id = p.id;
+        event.note_id = event.port_index = event.channel = event.key = -1;
+        event.value = hostValue (*p.parameter);
+        events.try_push (&events, &event.header);
     };
 
-    // A gesture's values lie between its begin and its end
+    // A gesture's value lies between its begin and its end. Those of other parameters wait: their gestures may follow
     Gesture g;
     while (pageGestures.pop (g))
     {
-        if (! g.begin)
-            writeValues();
+        if (auto* p = g.begin ? nullptr : find (g.id))
+            writeValue (*p);
         clap_event_param_gesture_t event {};
         event.header = { sizeof (event), 0, CLAP_CORE_EVENT_SPACE_ID, (uint16_t) (g.begin ? CLAP_EVENT_PARAM_GESTURE_BEGIN : CLAP_EVENT_PARAM_GESTURE_END), 0 };
         event.param_id = g.id;
         events.try_push (&events, &event.header);
     }
-    writeValues();
+    if (anyForHost.exchange (false))
+        for (size_t i = 0; i < numParameters; ++i)
+            writeValue (parameters[i]);
 }
 
 void Plugin::writeMidi (const clap_output_events_t& events)
@@ -720,6 +732,30 @@ void Plugin::gesture (int index, bool begin)
     // Only the main thread produces gestures (the page, or the plugin's own message callbacks)
     if (juce::isPositiveAndBelow (index, (int) numParameters) && juce::MessageManager::existsAndIsCurrentThread())
         pageGestures.push ({ parameters[(size_t) index].id, begin });
+}
+
+void Plugin::pageGesture (clap_id id, bool begin)
+{
+    const auto held = std::find (heldByPage.begin(), heldByPage.end(), id);
+    if (begin == (held != heldByPage.end()))
+        return;
+    if (begin)
+        heldByPage.push_back (id);
+    else
+        heldByPage.erase (held);
+    pageGestures.push ({ id, begin });
+    anyForHost = true; // a flush has to bring it if no audio runs
+}
+
+void Plugin::endPageGestures()
+{
+    if (heldByPage.empty())
+        return;
+    for (const auto id : std::exchange (heldByPage, {}))
+        pageGestures.push ({ id, false });
+    anyForHost = true;
+    if (hostParams != nullptr)
+        hostParams->request_flush (host);
 }
 
 void Plugin::audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& details)
@@ -828,6 +864,7 @@ bool Plugin::loadState (const clap_istream_t& stream)
         hostParams->rescan (host, CLAP_PARAM_RESCAN_VALUES);
     if (pageOpen)
         sendState();
+    requestMainThread();
     return true;
 }
 
@@ -873,6 +910,7 @@ bool Plugin::receive (const void* data, size_t size)
     switch (type)
     {
         case protocol::hello:
+            endPageGestures(); // of a page that is gone
             pageOpen = true;
             if (extension != nullptr)
                 extension->opened();
@@ -899,7 +937,7 @@ bool Plugin::receive (const void* data, size_t size)
             const auto id = r.get<uint32_t>();
             const auto begin = r.get<uint8_t>() != 0;
             if (r.ok && find (id) != nullptr)
-                pageGestures.push ({ id, begin });
+                pageGesture (id, begin);
             break;
         }
 
@@ -944,6 +982,7 @@ bool Plugin::receive (const void* data, size_t size)
 
     if (anyForHost && hostParams != nullptr)
         hostParams->request_flush (host);
+    requestMainThread();
     return r.ok;
 }
 

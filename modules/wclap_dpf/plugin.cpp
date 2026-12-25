@@ -237,6 +237,18 @@ private:
     std::atomic<bool> pageOpen { false }; // written on the main thread
 
     // main thread
+    /** The editor can close while the user holds a knob. */
+    void endPageGestures()
+    {
+        if (heldByPage.empty())
+            return;
+        for (const auto index : heldByPage)
+            pageEvents.push ({ PageEvent::end, index, 0.0f });
+        heldByPage.clear();
+        if (hostParams != nullptr)
+            hostParams->request_flush (host);
+    }
+    std::vector<uint32_t> heldByPage;
     std::map<std::string, std::string> states; // sorted, as in DPF
     uint32_t currentProgram = 0;
     clap_id timerId = CLAP_INVALID_ID;
@@ -422,7 +434,11 @@ struct Extensions
             return true;
         },
         [] (const clap_plugin_t*, const char* api, bool isFloating) { return ! isFloating && isWebview (api); },
-        [] (const clap_plugin_t* p) { self (p).pageOpen = false; },
+        [] (const clap_plugin_t* p)
+        {
+            self (p).pageOpen = false;
+            self (p).endPageGestures();
+        },
         [] (const clap_plugin_t*, double) { return false; },
         [] (const clap_plugin_t* p, uint32_t* width, uint32_t* height)
         {
@@ -1082,6 +1098,7 @@ bool PluginClap::receive (const void* data, size_t size)
     switch (type)
     {
         case protocol::hello:
+            endPageGestures(); // of a page that is gone
             pageOpen = true;
             sendSnapshot();
             if (extension != nullptr)
@@ -1098,7 +1115,14 @@ bool PluginClap::receive (const void* data, size_t size)
             else
                 event.type = r.get<uint8_t>() != 0 ? PageEvent::begin : PageEvent::end;
             if (r.ok && index < numParameters)
+            {
+                const auto held = std::find (heldByPage.begin(), heldByPage.end(), index);
+                if (event.type == PageEvent::begin && held == heldByPage.end())
+                    heldByPage.push_back (index);
+                else if (event.type == PageEvent::end && held != heldByPage.end())
+                    heldByPage.erase (held);
                 pageEvents.push (event);
+            }
             if (hostParams != nullptr)
                 hostParams->request_flush (host);
             break;
