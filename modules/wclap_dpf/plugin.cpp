@@ -196,6 +196,12 @@ private:
     // audio thread while active, main thread otherwise
     void readEvents (const clap_input_events_t& events, bool withNotes);
     void exchangeEvents (const clap_output_events_t* events, uint32_t lastFrame);
+    /** Any thread. Also after a flush: without audio no block would bring the host's values to the page. */
+    void requestMainThread()
+    {
+        if (timerId == CLAP_INVALID_ID && (pageOpen || stateDirty) && ! callbackPending.exchange (true))
+            host->request_callback (host);
+    }
 
     // from DPF, in run()
     bool writeMidi (const MidiEvent& event);
@@ -235,6 +241,7 @@ private:
     Ring<Note, 256> pageNotes;        // main -> audio
     std::atomic<bool> anyForHost { false }, anyForPage { false }, callbackPending { false }, stateDirty { false };
     std::atomic<bool> pageOpen { false }; // written on the main thread
+    bool hasProcessed = false;            // since the activation, audio thread while active
 
     // main thread
     /** The editor can close while the user holds a knob. */
@@ -363,6 +370,7 @@ struct Extensions
             if (in != nullptr)
                 self (p).readEvents (*in, false);
             self (p).exchangeEvents (out, 0);
+            self (p).requestMainThread();
         }
     };
 
@@ -499,6 +507,7 @@ PluginClap::PluginClap (const clap_host_t* h) : host (h)
             s.hostLatency->changed (s.host);
         s.latency = s.exporter->getLatency();
 #endif
+        s.hasProcessed = false;
         s.active = true;
         return true;
     };
@@ -521,6 +530,11 @@ PluginClap::PluginClap (const clap_host_t* h) : host (h)
         else
         {
             s.soundOff = true; // DPF asks the host for a restart here. All sound off in the next block instead: no gap
+        }
+#else
+        else if (s.hasProcessed) // as in DPF. A host may reset after every activation: that must not go in circles
+        {
+            s.host->request_restart (s.host);
         }
 #endif
     };
@@ -711,6 +725,7 @@ void PluginClap::setTime ([[maybe_unused]] const clap_process_t& process)
 
 clap_process_status PluginClap::process (const clap_process_t& process)
 {
+    hasProcessed = true;
 #if DISTRHO_PLUGIN_WANT_MIDI_INPUT
     numMidi = 0;
     if (soundOff)
@@ -754,8 +769,7 @@ clap_process_status PluginClap::process (const clap_process_t& process)
     }
     exchangeEvents (process.out_events, frames > 0 ? frames - 1 : 0);
 
-    if (timerId == CLAP_INVALID_ID && (pageOpen || stateDirty) && ! callbackPending.exchange (true))
-        host->request_callback (host);
+    requestMainThread();
     return CLAP_PROCESS_CONTINUE;
 }
 
@@ -1017,7 +1031,7 @@ bool PluginClap::loadState (const clap_istream_t& stream)
         else if (key == "__dpf_state_end__" || key == "__dpf_parameters_end__")
             section = nothing;
         else if (done())
-            return false;
+            break; // damaged: DPF keeps what it has read, too, so the host and the page have to hear of it
         else if (const auto* value = next(); key == "__dpf_program__")
         {
 #if DISTRHO_PLUGIN_WANT_PROGRAMS
@@ -1034,7 +1048,12 @@ bool PluginClap::loadState (const clap_istream_t& stream)
         {
             for (uint32_t i = 0; i < numParameters; ++i)
                 if (! exporter->isParameterOutputOrTrigger (i) && exporter->getParameterSymbol (i) == key.c_str())
-                    exporter->setParameterValue (i, (float) std::atof (value));
+                {
+                    // A value far outside its range can be loud enough to do harm
+                    const auto number = (float) std::atof (value);
+                    const auto& ranges = exporter->getParameterRanges (i);
+                    exporter->setParameterValue (i, std::isnan (number) ? ranges.def : std::clamp (number, ranges.min, ranges.max));
+                }
         }
     }
 

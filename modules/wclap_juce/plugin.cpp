@@ -187,7 +187,8 @@ private:
     /** After a call of the host: what waits for runMainThread must not wait for the next block, audio may be stopped. */
     void requestMainThread()
     {
-        if (timerId == CLAP_INVALID_ID && (latencyChanged || stateChanged || stateChangedByPage || infoChanged) && ! callbackPending.exchange (true))
+        if (timerId == CLAP_INVALID_ID && ((pageOpen && anyForPage) || latencyChanged || stateChanged || stateChangedByPage || infoChanged)
+            && ! callbackPending.exchange (true))
             host->request_callback (host);
     }
     void send (const protocol::Writer& w)
@@ -330,6 +331,7 @@ struct Extensions
                 self (p).readEvents (*in, false);
             if (out != nullptr)
                 self (p).writeEvents (*out);
+            self (p).requestMainThread();
         }
     };
 

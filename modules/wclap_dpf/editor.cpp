@@ -61,6 +61,13 @@ void send (const protocol::Writer& w)
     EM_ASM ({ Module["toHost"] (HEAPU8.slice ($0, $0 + $1)) }, w.bytes.data(), w.bytes.size());
 }
 
+/** DGL cuts off the fraction when it scales a size: 456 at 0.8 is 364, and 364 / 0.8 is 455. */
+uint32_t unscaled (uint size, double scale)
+{
+    const auto whole = std::ceil ((size + 1) / scale) - 1.0;
+    return (uint32_t) ((uint) (whole * scale) == size ? whole : std::lround (size / scale));
+}
+
 void createUi()
 {
     ui = std::make_unique<UIExporter> (
@@ -98,8 +105,8 @@ void createUi()
         {
             protocol::Writer w (protocol::resize);
             const auto scale = emscripten_get_device_pixel_ratio();
-            w.u32 ((uint32_t) std::lround (width / scale));
-            w.u32 ((uint32_t) std::lround (height / scale));
+            w.u32 (unscaled (width, scale));
+            w.u32 (unscaled (height, scale));
             send (w);
         },
         [] (void*, const char* key)
@@ -112,8 +119,8 @@ void createUi()
 
 #if ! DISTRHO_UI_USER_RESIZABLE
     protocol::Writer w (protocol::resize);
-    w.u32 ((uint32_t) std::lround (ui->getWidth() / ui->getScaleFactor()));
-    w.u32 ((uint32_t) std::lround (ui->getHeight() / ui->getScaleFactor()));
+    w.u32 (unscaled (ui->getWidth(), ui->getScaleFactor()));
+    w.u32 (unscaled (ui->getHeight(), ui->getScaleFactor()));
     send (w);
 #endif
     EM_ASM ({ Module["uiCreated"]() });
