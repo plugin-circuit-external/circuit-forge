@@ -122,15 +122,18 @@ diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
 diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
 --- a/dgl/src/pugl-extra/wasm.c
 +++ b/dgl/src/pugl-extra/wasm.c
-@@ -7,6 +7,7 @@
+@@ -7,8 +7,10 @@
  #include "../pugl-upstream/src/internal.h"
  #include "../pugl-upstream/src/platform.h"
  
 +#include <math.h>
  #include <stdio.h>
  
++#include <emscripten/eventloop.h>
  #include <emscripten/html5.h>
-@@ -96,19 +97,7 @@
+ 
+ #ifdef __cplusplus
+@@ -96,19 +98,7 @@
    const char* const className = view->world->strings[PUGL_CLASS_NAME];
  
    if (!view->hints[PUGL_RESIZABLE]) {
@@ -151,7 +154,7 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
    } else {
      const PuglArea minSize = view->sizeHints[PUGL_MIN_SIZE];
      if (puglIsValidArea(minSize)) {
-@@ -638,11 +627,12 @@
+@@ -638,11 +628,12 @@
    const long canvasY = wheelEvent->mouse.canvasY;
  #else
    const char* const className = view->world->strings[PUGL_CLASS_NAME];
@@ -166,7 +169,7 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
      var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
      return canvasWrapper.getBoundingClientRect().y;
    }, className);
-@@ -650,18 +640,20 @@
+@@ -650,18 +641,20 @@
  
    PuglEvent event = {{PUGL_SCROLL, 0}};
    event.scroll.time  = wheelEvent->mouse.timestamp / 1e3;
@@ -194,7 +197,7 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
  
    return puglDispatchEventWithContext(view, &event) == PUGL_SUCCESS ? EM_TRUE : EM_FALSE;
  }
-@@ -706,13 +698,16 @@
+@@ -706,13 +699,16 @@
    PuglEvent event        = {{PUGL_CONFIGURE, 0}};
    event.configure.x      = view->lastConfigure.x;
    event.configure.y      = view->lastConfigure.y;
@@ -215,6 +218,122 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
  
  #ifdef __MOD_DEVICES__
    if (isFullscreen) {
+@@ -894,6 +890,8 @@
+       view->backend->destroy(view);
+     }
+     free(view->impl->clipboardData);
++    while (view->impl->numTimers != 0)
++      puglStopTimer(view, view->impl->timers[0]->id);
+     free(view->impl->timers);
+     free(view->impl);
+   }
+@@ -1007,28 +1005,14 @@
+   return PUGL_SUCCESS;
+ }
+ 
+-static EM_BOOL
+-puglTimerLoopCallback(double timeout, void* const arg)
++static void
++puglTimerCallback(void* const arg)
+ {
+-  PuglTimer*     const timer = (PuglTimer*)arg;
+-  PuglInternals* const impl  = timer->view->impl;
++  const PuglTimer* const timer = (const PuglTimer*)arg;
+ 
+-  // only handle active timers
+-  for (uint32_t i=0; i<impl->numTimers; ++i)
+-  {
+-    if (impl->timers[i].id == timer->id)
+-    {
+-      PuglEvent event = {{PUGL_TIMER, 0}};
+-      event.timer.id  = timer->id;
+-      puglDispatchEventWithContext(timer->view, &event);
+-      return EM_TRUE;
+-    }
+-  }
+-
+-  return EM_FALSE;
+-
+-  // unused
+-  (void)timeout;
++  PuglEvent event = {{PUGL_TIMER, 0}};
++  event.timer.id  = timer->id;
++  puglDispatchEventWithContext(timer->view, &event); // may stop this timer, which frees it
+ }
+ 
+ PuglStatus
+@@ -1036,36 +1020,37 @@
+ {
+   printf("DONE: %s %d\n", __func__, __LINE__);
+   PuglInternals* const impl = view->impl;
+-  const uint32_t timerIndex = impl->numTimers++;
+ 
+-  if (impl->timers == NULL)
+-    impl->timers = (PuglTimer*)malloc(sizeof(PuglTimer));
+-  else
+-    impl->timers = (PuglTimer*)realloc(impl->timers, sizeof(PuglTimer) * timerIndex);
++  puglStopTimer(view, id);
+ 
+-  PuglTimer* const timer = &impl->timers[timerIndex];
++  PuglTimer** const timers = (PuglTimer**)realloc(impl->timers, sizeof(PuglTimer*) * (impl->numTimers + 1));
++  if (timers == NULL)
++    return PUGL_NO_MEMORY;
++  impl->timers = timers;
++
++  PuglTimer* const timer = (PuglTimer*)malloc(sizeof(PuglTimer));
++  if (timer == NULL)
++    return PUGL_NO_MEMORY;
+   timer->view = view;
+   timer->id = id;
++  timer->interval = emscripten_set_interval(puglTimerCallback, timeout * 1e3, timer);
+ 
+-  emscripten_set_timeout_loop(puglTimerLoopCallback, timeout * 1e3, timer);
++  impl->timers[impl->numTimers++] = timer;
+   return PUGL_SUCCESS;
+ }
+ 
+ PuglStatus
+ puglStopTimer(PuglView* const view, const uintptr_t id)
+ {
+-  printf("DONE: %s %d\n", __func__, __LINE__);
+   PuglInternals* const impl = view->impl;
+ 
+-  if (impl->timers == NULL || impl->numTimers == 0)
+-    return PUGL_FAILURE;
+-
+   for (uint32_t i=0; i<impl->numTimers; ++i)
+   {
+-    if (impl->timers[i].id == id)
++    if (impl->timers[i]->id == id)
+     {
+-      memmove(impl->timers + i, impl->timers + (i + 1), sizeof(PuglTimer) * (impl->numTimers - 1));
+-      --impl->numTimers;
++      emscripten_clear_interval(impl->timers[i]->interval);
++      free(impl->timers[i]);
++      impl->timers[i] = impl->timers[--impl->numTimers];
+       return PUGL_SUCCESS;
+     }
+   }
+diff --git a/dgl/src/pugl-extra/wasm.h b/dgl/src/pugl-extra/wasm.h
+--- a/dgl/src/pugl-extra/wasm.h
++++ b/dgl/src/pugl-extra/wasm.h
+@@ -14,6 +14,7 @@
+ struct PuglTimer {
+   PuglView* view;
+   uintptr_t id;
++  int interval;
+ };
+ 
+ struct PuglWorldInternalsImpl {
+@@ -41,7 +42,7 @@
+ #endif
+   PuglViewHintValue supportsTouch;
+   char* clipboardData;
+-  struct PuglTimer* timers;
++  struct PuglTimer** timers; // pointers, because the browser holds on to each timer
+ };
+ 
+ #endif // PUGL_SRC_WASM_H
 diff --git a/dgl/src/Window.cpp b/dgl/src/Window.cpp
 --- a/dgl/src/Window.cpp
 +++ b/dgl/src/Window.cpp
