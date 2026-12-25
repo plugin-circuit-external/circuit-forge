@@ -171,8 +171,9 @@ async function followsHost(page) {
 
 // Drags over a grid until the module reports another parameter value. Returns the grid that did it, null if none.
 // The finer one is for editors that are mostly a drawing area, with a few small controls between the coarse one's points. It drags
-// down, for a control that is at its maximum already.
-const GRIDS = [{rows: 8, distance: -40}, {rows: 24, distance: 40}]
+// down, for a control that is at its maximum already. The last one hardly moves: a click, for editors that start with nothing but
+// buttons enabled (Noise Repellent without a noise profile).
+const GRIDS = [{rows: 8, distance: -40}, {rows: 24, distance: 40}, {rows: 24, distance: 0}]
 async function dragSomething(page) {
     const values = () => page.locator("#params").innerText()
     const before = await values(), box = await page.locator("#plugin").boundingBox()

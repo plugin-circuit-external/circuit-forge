@@ -324,7 +324,7 @@ wave = "1"
 status = "porting"
 stars = 587
 release = "v0.5.0"
-commit = "5c81b9f59e"
+commit = "cf720c1a72"
 kloc = 6.0
 
 [[plugin]]
@@ -550,7 +550,7 @@ license = "MIT"
 framework = "clap-first"
 type = "effect"
 wave = "1"
-status = "candidate"
+status = "porting"
 stars = 87
 release = "v1.0.0"
 commit = "ce1a719db5"
