@@ -277,13 +277,14 @@ upstream = "https://github.com/ZL-Audio/ZLEqualizer"
 license = "AGPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 1124
 release = "1.4.2"
 commit = "0d20174a53"
 kloc = 36.0
 risks = ["threads", "inline-asm"]
+note = "version 2 with 24 bands; the name stands in place of the logos"
 
 [[plugin]]
 name = "Airwindows Consolidated"
