@@ -29,7 +29,9 @@ async function start() {
     context.onstatechange = updateAudioButton // some browsers start it without a click, a moment later
     await context.audioWorklet.addModule("clap-host-worklet.js")
     node = new AudioWorkletNode(context, "clap-host", {numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2]})
-    node.connect(context.destination)
+    // Tests are silent on the speakers: a browser that a script controls gets a gain of 0, the plugin still runs in real time
+    const output = new GainNode(context, {gain: navigator.webdriver ? 0 : 1})
+    node.connect(output).connect(context.destination)
     node.port.onmessage = event => fromWorklet(event.data)
 
     const bytes = await (await fetch(`${bundle}/module.wasm`)).arrayBuffer()
