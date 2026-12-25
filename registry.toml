@@ -596,7 +596,7 @@ license = "BSD-3-Clause"
 framework = "juce-cmake"
 type = "effect"
 wave = "1"
-status = "candidate"
+status = "porting"
 stars = 61
 release = "v1.2.3"
 commit = "88f8cea25c"
@@ -648,7 +648,7 @@ risks = ["threads", "inline-asm"]
 [[plugin]]
 name = "ZL Loudness Match"
 upstream = "https://github.com/ZL-Audio/ZLLMatch"
-license = "GPL-3.0"
+license = "GPL-3.0-or-later AND MIT"
 framework = "juce-cmake"
 type = "effect"
 wave = "1"
