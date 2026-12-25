@@ -178,6 +178,7 @@ def notice(port, reference):
 
 
 RUNTIME = {
+    "CMakeRC": {"kind": "library", "license": "MIT", "url": "https://github.com/vector-of-bool/cmrc", "files": [FORGE / "licenses/CMakeRC.txt"]},
     "wasi-libc": {"license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT", "url": "https://github.com/WebAssembly/wasi-libc",
                   "revision": "2e6fb9d8ee0c", "files": [FORGE / "licenses/runtime/wasi-libc.txt"]},
     "musl": {"license": "MIT", "url": "https://musl.libc.org", "files": [FORGE / "licenses/runtime/musl.txt"]},
@@ -273,6 +274,9 @@ def main():
             folders.setdefault(FORGE, set()).add(path)
         elif path.name not in ("cmake",) and not any(part.lower() == "cmake" or part.startswith("cmake-") for part in path.parts):
             unknown.add(f"{path} is outside the checkouts")
+
+    if any((build / "_cmrc").is_dir() for build in builds): # its generated code embeds the resources
+        runtime.add("CMakeRC")
 
     components = []
     for folder in folders:
