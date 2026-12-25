@@ -1,7 +1,7 @@
 // check.mjs <bundle.wclap> [screenshot folder]: runs every plugin of a bundle in test-host/ on a page that is NOT
 // cross-origin isolated (threads refused), in Chromium, Firefox and WebKit. Per plugin: it loads, makes sound, its
 // editor opens and draws, shows parameter changes that come from the host, and dragging in it changes a parameter in the
-// module. The first screenshot in Playwright's WebKit lacks what a worker has drawn, later ones have it.
+// module, and loading the state saved before brings it back. The first screenshot in Playwright's WebKit lacks what a worker has drawn, later ones have it.
 //
 // All browsers have to draw the same picture. In Chromium the same drags at pixel density 1 and 2 have to change the same parameters.
 //
@@ -186,6 +186,25 @@ async function dragSomething(page) {
     return false
 }
 
+// Saves the state, changes a parameter in the editor and loads the state again, with the editor open: some editors are built anew
+// for that and crash. Returns what went wrong.
+async function dragAndRestore(page) {
+    const values = () => page.locator("#params").innerText()
+    const info = page.locator("#stateInfo"), before = await values()
+    await page.locator("#saveState").click()
+    await page.waitForFunction(() => /^save/.test(document.getElementById("stateInfo").textContent), null, {timeout: 20000})
+    const saved = /^saved [1-9]/.test(await info.innerText())
+    if (!await dragSomething(page)) return "dragging in the editor changed no parameter"
+    if (!saved) return "saving the state failed"
+    await page.locator("#loadState").click()
+    for (let i = 0; i < 20; i++) {
+        await page.waitForTimeout(250)
+        if (await values() === before) break
+    }
+    await page.waitForTimeout(1000) // for the editor to fail
+    return await values() === before ? null : "loading the saved state with the editor open didn't bring the parameters back"
+}
+
 // Which parameters does each point of a grid change?
 async function dragMap(browser, index, density) {
     const page = await browser.newPage({viewport: VIEWPORT, deviceScaleFactor: density})
@@ -305,7 +324,8 @@ async function checkPlugin(name, browser, index) {
         }
         if (!drawn) failures.push("the editor is blank")
         ;(pictures[index] ??= {})[name] = png
-        if (!await dragSomething(page)) failures.push("dragging in the editor changed no parameter")
+        const problem = await dragAndRestore(page)
+        if (problem) failures.push(problem)
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
         if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()

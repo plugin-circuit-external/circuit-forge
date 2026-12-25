@@ -293,7 +293,7 @@ struct Extensions
             const auto* parameter = self (p).find (id);
             if (parameter == nullptr)
                 return false;
-            const auto label = parameter->parameter->getLabel();
+            const auto label = parameter->parameter->getLabel().trim(); // some have a space before the unit
             auto shown = parameter->parameter->getText ((float) value, 128).trim();
             if (label.isNotEmpty() && ! shown.endsWith (label)) // some plugins put the unit into both
                 shown << " " << label;

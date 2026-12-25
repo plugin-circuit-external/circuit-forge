@@ -16,13 +16,14 @@ For whoever ports the next one, person or agent. One port at a time, from start 
    `examples/dpf-example` (DPF: read [docs/dpf.md](docs/dpf.md)). Also read [docs/juce-opengl.md](docs/juce-opengl.md)
    if a JUCE editor uses `OpenGLContext`, and [docs/large-ports.md](docs/large-ports.md) for anything the size of Surge.
 4. **Fork, commit, push.** The fork is public, in `plugin-circuit-external`. Commit on `wclap`, one sentence, and push only
-   that branch, only to our fork. CI builds and checks it, see below. The same by hand: `scripts/build-port.sh ../<name>`,
-   `scripts/check-port.sh build/bundles/<name>.wclap`. Never open a pull request or an issue at the original: a person does.
+   that branch, only to our fork. Make `wclap` its default branch and switch its issues off. CI builds and checks it, see below. The same by hand: `scripts/build-port.sh ../<name>`,
+   `scripts/check-port.sh build/bundles/<name>.wclap` (with `WCLAP_BRIDGE` if our bridge isn't beside the kit). Never open a pull request or an issue at the original: a person does.
 5. **Look at the editor.** Required before a release: put the screenshots of the check (artifact `checks`, or
    `build/checks/<name>/`) beside a picture of the original, from its website, manual or README, and go through it part by
    part. Every knob, image, text and meter has to be there. The check itself doesn't notice missing knobs. Write down in the
    notes which picture it was, or that there is none.
 6. **Use it.** Presets, saving and loading, menus, import and export, settings that aren't parameters.
+   What works, what doesn't and what was changed goes into `wclap/NOTES.md`.
 7. **Compare the sound.** Required before a release if anything in the engine was changed, see "Done means".
 8. **Release** through CI, then download it, run it once, and set the entry to `passed`.
 
@@ -75,6 +76,7 @@ jobs:
 - **macOS and Windows in CI**: only by hand, after larger changes to the kit:
   `gh workflow run browsers.yml -R plugin-circuit-external/circuit-forge -f repository=plugin-circuit-external/<name>`. GitHub
   often has no Mac free and then drops the job after 20 minutes: `gh run rerun <run> --failed`, or start fewer at once.
+- **Version**: the bundle has the original's version, unchanged.
 - **Release**: start the workflow by hand with `release`. The tag is the original's last tag, or the version in
   `wclap/CMakeLists.txt` if it has none, plus `.webclap`: `1.3.0.webclap`, then `1.3.0.webclap.2`. Never a leading `v`,
   the originals' release workflows react to it. Every run
@@ -102,6 +104,10 @@ take the next one.
 | Files are missing in the module | `module.wasm` has no file system to rely on. Patches and themes belong to the editor (`--preload-file`) and reach the module as state. If the code reads them by path in many places, `circuit_forge_memfs()` puts them into the module |
 | "has a ui/ folder, but the module offers no editor" | The framework switched its GUI off for the module, so it offers no `clap.gui`. The check used to pass this |
 | The sound starts only after a while, or never on web hosts | Something waits for `on_main_thread`. A host may call it late: be ready after `activate` |
+| The editor crashes when a state is loaded or a preset chosen from outside | It was built anew without `processor->editorBeingDeleted (editor)` before deleting the old one, as every plugin wrapper does |
+| Presets, A/B or locks in the open editor are wrong after loading a state | They aren't parameters. Compare them once per frame in `wclap_ui_frame`, and build an editor anew that reads them only when it is made (Room Reverb's `editor.cpp`) |
+| "loading the saved state … didn't bring the parameters back" | The state is wrong, or a module without JUCE or DPF doesn't call the host's `params.rescan` after loading |
+| `getParameters()` in `editor.cpp` doesn't compile | The plugin hides it with its own. `processor->juce::AudioProcessor::getParameters()` works everywhere |
 | Settings saved in the editor are lost | The editor's files live in memory until it closes. Say so in the notes; what a session needs belongs in the state |
 | `signal.h` errors in JUCE | The plugin needs `LINUX=1` for its own code, and JUCE looks at the same name. Set it only on the plugin's files (`set_source_files_properties`) |
 | Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |
