@@ -1,3 +1,158 @@
+diff --git a/src/params/float.rs b/src/params/float.rs
+index 83cb8fd..ff7fc13 100644
+--- a/src/params/float.rs
++++ b/src/params/float.rs
+@@ -203,6 +203,25 @@ impl Param for FloatParam {
+     }
+ }
+ 
++impl FloatParam {
++    /// What to set for a value from a saved state, which can be anything: the nearest one within the
++    /// range, or `None` if it isn't a finite number. Values that the parameter can have by itself stay
++    /// the same, also where rounding puts the end of the range slightly outside of it.
++    pub(crate) fn plain_value_from_state(&self, plain: f32) -> Option<f32> {
++        if !plain.is_finite() {
++            return None;
++        }
++
++        let is_own_value = plain == self.default
++            || plain == self.preview_plain(self.preview_normalized(plain));
++        Some(if is_own_value {
++            plain
++        } else {
++            self.range.clamp(plain)
++        })
++    }
++}
++
+ impl ParamMut for FloatParam {
+     fn set_plain_value(&self, plain: Self::Plain) -> bool {
+         let unmodulated_value = plain;
+@@ -437,3 +456,49 @@ fn decimals_from_step_size(step_size: f32) -> usize {
+ 
+     num_digits as usize
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn values_from_a_state() {
++        static RANGE: FloatRange = FloatRange::Linear { min: -1.0, max: 2.0 };
++        for range in [RANGE, FloatRange::Reversed(&RANGE)] {
++            let param = FloatParam::new("Test", 0.0, range);
++            for (value, expected) in [
++                (0.3, Some(0.3)),
++                (-1.0, Some(-1.0)),
++                (2.0, Some(2.0)),
++                (2.1, Some(2.0)),
++                (-1e30, Some(-1.0)),
++                (f32::INFINITY, None),
++                (f32::NEG_INFINITY, None),
++                (f32::NAN, None),
++            ] {
++                assert_eq!(param.plain_value_from_state(value), expected);
++            }
++        }
++    }
++
++    /// Rounding puts the ends of some ranges outside of them, and those values are in valid states
++    #[test]
++    fn own_values_from_a_state_stay_the_same() {
++        let mut outside = 0;
++        for i in 1..2000 {
++            let (min, max) = (i as f32 * -0.0137, i as f32 * 0.0731);
++            for range in [
++                FloatRange::Linear { min, max },
++                FloatRange::Skewed { min, max, factor: 0.3 },
++            ] {
++                let param = FloatParam::new("Test", max, range);
++                for n in 0..=20 {
++                    let value = param.preview_plain(n as f32 / 20.0);
++                    outside += (value < min || value > max) as usize;
++                    assert_eq!(param.plain_value_from_state(value), Some(value));
++                }
++            }
++        }
++        assert!(outside > 0);
++    }
++}
+diff --git a/src/params/integer.rs b/src/params/integer.rs
+index 2ae174c..b5e664b 100644
+--- a/src/params/integer.rs
++++ b/src/params/integer.rs
+@@ -183,6 +183,14 @@ impl Param for IntParam {
+     }
+ }
+ 
++impl IntParam {
++    /// What to set for a value from a saved state, which can be anything: the nearest one within the
++    /// range.
++    pub(crate) fn plain_value_from_state(&self, plain: i32) -> i32 {
++        self.range.clamp(plain)
++    }
++}
++
+ impl ParamMut for IntParam {
+     fn set_plain_value(&self, plain: Self::Plain) -> bool {
+         let unmodulated_value = plain;
+@@ -388,3 +396,19 @@ impl IntParam {
+         self
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn values_from_a_state() {
++        static RANGE: IntRange = IntRange::Linear { min: 6, max: 15 };
++        for range in [RANGE, IntRange::Reversed(&RANGE)] {
++            let param = IntParam::new("Test", 11, range);
++            for (value, expected) in [(6, 6), (11, 11), (15, 15), (16, 15), (i32::MAX, 15), (i32::MIN, 6)] {
++                assert_eq!(param.plain_value_from_state(value), expected);
++            }
++        }
++    }
++}
+diff --git a/src/params/range.rs b/src/params/range.rs
+index 414b8b8..2d26c7c 100644
+--- a/src/params/range.rs
++++ b/src/params/range.rs
+@@ -196,6 +196,16 @@ impl FloatRange {
+         }
+     }
+ 
++    /// The nearest value within the range.
++    pub(super) fn clamp(&self, plain: f32) -> f32 {
++        match self {
++            FloatRange::Linear { min, max }
++            | FloatRange::Skewed { min, max, .. }
++            | FloatRange::SymmetricalSkewed { min, max, .. } => plain.clamp(*min, *max),
++            FloatRange::Reversed(range) => range.clamp(plain),
++        }
++    }
++
+     /// Emits debug assertions to make sure that range minima are always less than the maxima and
+     /// that they are not equal.
+     pub(super) fn assert_validity(&self) {
+@@ -269,6 +279,14 @@ impl IntRange {
+         }
+     }
+ 
++    /// The nearest value within the range.
++    pub(super) fn clamp(&self, plain: i32) -> i32 {
++        match self {
++            IntRange::Linear { min, max } => plain.clamp(*min, *max),
++            IntRange::Reversed(range) => range.clamp(plain),
++        }
++    }
++
+     /// Emits debug assertions to make sure that range minima are always less than the maxima and
+     /// that they are not equal.
+     pub(super) fn assert_validity(&self) {
 diff --git a/src/wrapper/clap.rs b/src/wrapper/clap.rs
 index 8ef4b2a..ee7e6b2 100644
 --- a/src/wrapper/clap.rs
@@ -194,3 +349,35 @@ index 3b6a63e..c87f7b4 100644
                  } else {
                      ProcessStatus::Normal
                  };
+diff --git a/src/wrapper/state.rs b/src/wrapper/state.rs
+index 62b166a..0d8aa3d 100644
+--- a/src/wrapper/state.rs
++++ b/src/wrapper/state.rs
+@@ -191,11 +191,14 @@ pub(crate) unsafe fn deserialize_object<P: Plugin>(
+         };
+ 
+         match (param_ptr, param_value) {
++            // A damaged state can contain any number, and plugins rely on the parameters' ranges
+             (ParamPtr::FloatParam(p), ParamValue::F32(v)) => {
+-                (*p).set_plain_value(*v);
++                if let Some(v) = (*p).plain_value_from_state(*v) {
++                    (*p).set_plain_value(v);
++                }
+             }
+             (ParamPtr::IntParam(p), ParamValue::I32(v)) => {
+-                (*p).set_plain_value(*v);
++                (*p).set_plain_value((*p).plain_value_from_state(*v));
+             }
+             (ParamPtr::BoolParam(p), ParamValue::Bool(v)) => {
+                 (*p).set_plain_value(*v);
+@@ -204,7 +207,9 @@ pub(crate) unsafe fn deserialize_object<P: Plugin>(
+             // same as the discriminator), or a custom set stable string ID. The latter allows the
+             // variants to be reordered.
+             (ParamPtr::EnumParam(p), ParamValue::I32(variant_idx)) => {
+-                (*p).set_plain_value(*variant_idx);
++                if (0..(*p).len() as i32).contains(variant_idx) {
++                    (*p).set_plain_value(*variant_idx);
++                }
+             }
+             (ParamPtr::EnumParam(p), ParamValue::String(id)) => {
+                 let deserialized_enum = (*p).set_from_id(id);

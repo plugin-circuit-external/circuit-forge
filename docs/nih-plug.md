@@ -48,6 +48,9 @@ from the original's `Cargo.lock`: the build stops if Cargo would choose another 
 
 Parameters, the state, persisted fields and the user's files (`sync_folder()` and the module's folder) need no code in the port.
 
+A state can hold any number. The patch keeps parameters within their ranges when one is loaded, and leaves out what isn't a finite number or a variant of
+an enum. Loading doesn't wait for `process()`, as in the original: a parameter read twice in a block can have two values.
+
 ## What to look for in the plugin
 
 | In the plugin | In the page |
