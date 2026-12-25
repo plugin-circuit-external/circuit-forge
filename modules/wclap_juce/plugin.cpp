@@ -19,6 +19,8 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <functional>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -189,6 +191,7 @@ private:
     const void* getExtension (const char* id) const;
     bool saveState (const clap_ostream_t& stream);
     bool loadState (const clap_istream_t& stream);
+    void applyState (const void* data, size_t size);
     bool receive (const void* data, size_t size);
     void sendSnapshot();
     void sendState();
@@ -860,6 +863,51 @@ bool Plugin::saveState (const clap_ostream_t& stream)
     return true;
 }
 
+/** Takes value="nan" out of a state as JUCE's plugins write them (XML with a header). AudioProcessorValueTreeState then uses
+    the default. Returns null if there is none. */
+static std::unique_ptr<juce::XmlElement> withoutNan (const void* data, size_t size)
+{
+    const std::string_view text (static_cast<const char*> (data), size);
+    const auto isNanText = [] (const juce::String& value)
+    { return value.trim().trimCharactersAtStart ("+-").startsWithIgnoreCase ("nan") && ! value.containsAnyOf ("bcdefghijklmopqrstuvwxyzBCDEFGHIJKLMOPQRSTUVWXYZ"); };
+
+    if (text.find ("nan") == text.npos && text.find ("NaN") == text.npos && text.find ("NAN") == text.npos)
+        return nullptr;
+
+    auto xml = juce::AudioProcessor::getXmlFromBinary (data, (int) size);
+    auto found = false;
+    const std::function<void (juce::XmlElement&)> clean = [&] (juce::XmlElement& element)
+    {
+        if (isNanText (element.getStringAttribute ("value")))
+        {
+            element.removeAttribute ("value");
+            found = true;
+        }
+        for (auto* child : element.getChildIterator())
+            clean (*child);
+    };
+    if (xml != nullptr)
+        clean (*xml);
+    return found ? std::move (xml) : nullptr;
+}
+
+/** A NaN from a damaged state would stay in filters and delays, also after a good state. */
+void Plugin::applyState (const void* data, size_t size)
+{
+    juce::MemoryBlock cleaned;
+    if (const auto xml = withoutNan (data, size))
+    {
+        juce::AudioProcessor::copyXmlToBinary (*xml, cleaned);
+        data = cleaned.getData();
+        size = cleaned.getSize();
+    }
+    processor->setStateInformation (data, (int) size);
+
+    for (auto* parameter : processor->getParameters()) // from states of another kind
+        if (isNan (parameter->getValue()))
+            parameter->setValueNotifyingHost (parameter->getDefaultValue());
+}
+
 bool Plugin::loadState (const clap_istream_t& stream)
 {
     juce::MemoryOutputStream all;
@@ -876,7 +924,7 @@ bool Plugin::loadState (const clap_istream_t& stream)
 
     {
         const juce::ScopedValueSetter<Origin> scope (currentOrigin, Origin::host);
-        processor->setStateInformation (all.getData(), (int) all.getDataSize());
+        applyState (all.getData(), all.getDataSize());
     }
     if (hostParams != nullptr)
         hostParams->rescan (host, CLAP_PARAM_RESCAN_VALUES);
@@ -960,7 +1008,7 @@ bool Plugin::receive (const void* data, size_t size)
         }
 
         case protocol::state:
-            processor->setStateInformation (r.p, (int) rest);
+            applyState (r.p, (size_t) rest);
             if (hostState != nullptr)
                 hostState->mark_dirty (host);
             break;
