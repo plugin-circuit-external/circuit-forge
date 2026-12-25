@@ -12,6 +12,7 @@
 */
 
 #include <wclap_juce/editor.h>
+#include <wclap_juce/user_input.h>
 
 #if defined (__EMSCRIPTEN__)
 #include <emscripten.h>
@@ -1000,6 +1001,9 @@ namespace webclap
 
         desktop.buttonFlags = toButtonFlags (buttons);
 
+        if (type == MouseEventType::down || type == MouseEventType::up)
+            reportUserInput();
+
         auto* target = desktop.capturedPeer;
 
         if (target == nullptr)
@@ -1039,6 +1043,7 @@ namespace webclap
         desktop.lastMousePosition = position;
 
         webclapWheelUnused = true;
+        reportUserInput();
 
         if (auto* target = desktop.peerAt (position))
         {
@@ -1062,6 +1067,8 @@ namespace webclap
     {
         auto& desktop = WasmDesktop::get();
         updateKeyboardFlags (modifiers);
+
+        reportUserInput();
 
         if (isDown)
             desktop.keysDown.insert (keyCode);

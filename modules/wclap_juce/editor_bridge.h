@@ -22,6 +22,7 @@
 #include <juce_audio_processors_headless/juce_audio_processors_headless.h>
 
 #include "protocol.h"
+#include "user_input.h"
 
 #include <algorithm>
 #include <cstring>
@@ -57,10 +58,13 @@ public:
             parametersById[clapIdFor (*parameter)] = parameter;
 
         processor.addListener (this);
+        onUserInput = [this] { settle(); };
     }
 
     ~ProcessorBridge() override
     {
+        onUserInput = nullptr;
+
         if (keyboard != nullptr)
             keyboard->removeListener (this);
 
@@ -258,18 +262,31 @@ public:
             return;
         }
 
-        if (std::exchange (settleUntil, 0u) != 0)
-        {
-            // Settled: what the stand-in holds now is what the DSP side has.
-            for (auto& [id, parameter] : parametersById)
-                remoteValues[id] = parameter->getValue();
-
-            processor.getStateInformation (remoteState);
-            stateChanged = false;
-        }
+        settle();
 
         if (std::exchange (stateChanged, false) && ! (sendStateChange && sendStateChange()))
             sendState (0);
+    }
+
+    /** Settled: what the stand-in holds now is what the DSP side has. Not later than the user's next click or key, or what
+        that changes would count as a part of the loaded state and get lost. */
+    void settle()
+    {
+        if (std::exchange (settleUntil, 0u) == 0)
+            return;
+
+        // Values changed since the last flush belong to the state, too, except those the user is dragging
+        for (auto& event : pending)
+            if (! event.isGesture && activeGestures.count (event.id) == 0)
+                if (auto* parameter = findParameter (event.id))
+                    event.value = parameter->getValue();
+
+        for (auto& [id, parameter] : parametersById)
+            if (activeGestures.count (id) == 0)
+                remoteValues[id] = parameter->getValue();
+
+        processor.getStateInformation (remoteState);
+        stateChanged = false;
     }
 
     /** The DSP side has the values the stand-in has now: the port had it load the same thing (a patch frame).

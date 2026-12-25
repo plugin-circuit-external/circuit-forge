@@ -367,3 +367,18 @@ index a213894..31825b6 100644
                  tendTowardsRight = (parentArea.getRight() - target.getRight()) >= (target.getX() - parentArea.getX());
              }
  
+diff --git a/modules/juce_audio_basics/utilities/juce_SmoothedValue.h b/modules/juce_audio_basics/utilities/juce_SmoothedValue.h
+--- a/modules/juce_audio_basics/utilities/juce_SmoothedValue.h
++++ b/modules/juce_audio_basics/utilities/juce_SmoothedValue.h
+@@ -283,7 +283,11 @@
+     */
+     void setTargetValue (FloatType newValue) noexcept
+     {
++       #if JUCE_WEBCLAP_EXACT_SMOOTHING // as before JUCE 7: a very small change starts the ramp again, too
++        if (exactlyEqual (newValue, this->target))
++       #else
+         if (approximatelyEqual (newValue, this->target))
++       #endif
+             return;
+ 
+         if (stepsToTarget <= 0)
