@@ -403,14 +403,14 @@ upstream = "https://github.com/tiagolr/reevr"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 312
 release = "v1.4.0"
 commit = "e4d553a72c"
 kloc = 14.6
 risks = ["threads"]
-note = "impulse responses are files; loads in a thread"
+note = "compared with the original engine bit for bit; its default impulse response has no licence and is replaced by a synthetic one"
 
 [[plugin]]
 name = "ZL Compressor"
@@ -448,7 +448,7 @@ license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
 wave = "1"
-status = "candidate"
+status = "porting"
 stars = 198
 release = "v1.0.1"
 commit = "87eba9bc33"
