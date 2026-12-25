@@ -652,13 +652,13 @@ upstream = "https://github.com/ZL-Audio/ZLLMatch"
 license = "GPL-3.0-or-later AND MIT"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 36
 release = "v0.2.4"
 commit = "0a567f885b"
 kloc = 4.2
-note = "archived upstream"
+note = "learning from silence sets +30 dB, as in the original"
 
 [[plugin]]
 name = "OpenSpatialDelay"
