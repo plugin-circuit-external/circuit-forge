@@ -553,14 +553,14 @@ upstream = "https://github.com/baconpaul/two-filters"
 license = "MIT"
 framework = "clap-first"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 87
 release = "v1.0.0"
 commit = "b6d9bd3"
 kloc = 8.3
 risks = ["url", "threads"]
-note = "own CLAP like Six Sines"
+note = "bit-identical to the native original with WebAssembly's maths"
 
 [[plugin]]
 name = "ZL Inflator"
