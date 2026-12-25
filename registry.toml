@@ -677,11 +677,12 @@ upstream = "https://github.com/unevens/Overdraw"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 26
 commit = "43215bdcd6"
 kloc = 1.2
+note = "finished module compared with the original engine bit for bit"
 
 [[plugin]]
 name = "Noise Suppression for Voice"
