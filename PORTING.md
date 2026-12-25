@@ -103,6 +103,7 @@ take the next one.
 | An editor setting has no effect on the sound | It isn't a parameter and the plugin doesn't report it. Compare it in `wclap_ui_frame` and call `updateHostDisplay` with `withNonParameterStateChanged` (OB-Xf's `editor.cpp`) |
 | Parameter changes pile up in the editor | The plugin applies them in `processBlock`, which never runs there. Drain the queue in `wclap_ui_frame` |
 | `Operating system currently not supported` (ghc::filesystem) | Use `std::filesystem` through a shim header, with `-fno-char8_t` if the code expects `u8string()` to be a `std::string` |
+| SSE code: `xmmintrin.h` is missing or "only meant to be used on x86" | Emscripten's SSE headers work with wasi-sdk too: Curvessor's `CMakeLists.txt` points to them and defines `__SSE__` to `__SSE4_1__`. simde is only needed for AVX or NEON |
 | `_Float16 is not supported` (simde) | `SIMDE_FLOAT16_API=1` |
 | The original wclap-bridge refuses the module | C++ exceptions. Fine for now; `CIRCUIT_FORGE_EXCEPTIONS OFF` if the plugin needs none |
 | Files are missing in the module | `module.wasm` has no file system to rely on. Patches and themes belong to the editor (`--preload-file`) and reach the module as state. If the code reads them by path in many places, `circuit_forge_memfs()` puts them into the module |
