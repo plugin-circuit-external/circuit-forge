@@ -1407,12 +1407,26 @@ license = "GPL-3.0"
 framework = "nih-plug"
 type = "effect"
 wave = "3"
-status = "candidate"
+status = "porting"
 stars = 48
 commit = "cc990a1905"
 kloc = 33.1
 risks = ["threads"]
 note = "Rust"
+
+[[plugin]]
+name = "Spectrata"
+upstream = "https://github.com/polarity/plugin.polarity-spectrata"
+license = "GPL-3.0-or-later"
+framework = "nih-plug"
+type = "effect"
+wave = "3"
+status = "candidate"
+stars = 2
+commit = "8f174a07a2"
+kloc = 44.0
+risks = ["threads"]
+note = "Rust. Cargo.toml says GPL-3.0-or-later, the LICENSE file is NIH-plug's ISC"
 
 [[plugin]]
 name = "Subhoofer"
