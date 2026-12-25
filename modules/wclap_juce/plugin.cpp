@@ -130,6 +130,14 @@ private:
     bool valid = false;
 };
 
+/** Also right with -ffast-math, where the compiler may take std::isnan() for always false. */
+static bool isNan (float value)
+{
+    uint32_t bits = 0;
+    std::memcpy (&bits, &value, sizeof (bits));
+    return (bits & 0x7fffffffu) > 0x7f800000u;
+}
+
 //==============================================================================
 class Plugin final : private juce::AudioProcessorListener
 {
@@ -321,9 +329,13 @@ struct Extensions
         [] (const clap_plugin_t* p, clap_id id, const char* text, double* value)
         {
             const auto* parameter = self (p).find (id);
-            if (parameter != nullptr)
-                *value = juce::jlimit (0.0f, 1.0f, parameter->parameter->getValueForText (juce::String::fromUTF8 (text)));
-            return parameter != nullptr;
+            if (parameter == nullptr)
+                return false;
+            const auto fromText = parameter->parameter->getValueForText (juce::String::fromUTF8 (text));
+            if (isNan (fromText))
+                return false;
+            *value = juce::jlimit (0.0f, 1.0f, fromText);
+            return true;
         },
         [] (const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out)
         {
@@ -706,6 +718,8 @@ void Plugin::writeMidi (const clap_output_events_t& events)
 
 void Plugin::setFrom (Origin origin, Parameter& p, float value)
 {
+    if (isNan (value)) // limiting keeps it, and some plugins never return from a block with one
+        return;
     const auto v = juce::jlimit (0.0f, 1.0f, value);
     if (juce::approximatelyEqual (hostValue (*p.parameter), v))
         return;

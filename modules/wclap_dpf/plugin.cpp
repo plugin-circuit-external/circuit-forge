@@ -120,6 +120,14 @@ struct Bus
     uint32_t id = 0;
 };
 
+/** Also right with -ffast-math, where the compiler may take std::isnan() for always false. */
+static bool isNan (float value)
+{
+    uint32_t bits = 0;
+    std::memcpy (&bits, &value, sizeof (bits));
+    return (bits & 0x7fffffffu) > 0x7f800000u;
+}
+
 class PluginClap
 {
 public:
@@ -196,6 +204,12 @@ private:
     // audio thread while active, main thread otherwise
     void readEvents (const clap_input_events_t& events, bool withNotes);
     void exchangeEvents (const clap_output_events_t* events, uint32_t lastFrame);
+    /** A value far outside its range can be loud enough to do harm. */
+    float limited (uint32_t index, float value) const
+    {
+        const auto& ranges = exporter->getParameterRanges (index);
+        return std::clamp (value, ranges.min, ranges.max);
+    }
     /** Any thread. Also after a flush: without audio no block would bring the host's values to the page. */
     void requestMainThread()
     {
@@ -363,7 +377,7 @@ struct Extensions
                     return true;
                 }
             *value = self (p).exporter->isParameterInteger (id) ? std::atoi (text) : std::atof (text);
-            return true;
+            return ! isNan ((float) *value);
         },
         [] (const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out)
         {
@@ -799,7 +813,9 @@ void PluginClap::readEvents (const clap_input_events_t& events, bool withNotes)
             const auto& event = *reinterpret_cast<const clap_event_param_value_t*> (header);
             if (event.param_id >= numParameters || exporter->isParameterOutput (event.param_id))
                 continue;
-            exporter->setParameterValue (event.param_id, (float) event.value);
+            if (isNan ((float) event.value))
+                continue;
+            exporter->setParameterValue (event.param_id, limited (event.param_id, (float) event.value));
             parameters[event.param_id].tellPage = true;
             anyForPage = true;
         }
@@ -1051,8 +1067,7 @@ bool PluginClap::loadState (const clap_istream_t& stream)
                 {
                     // A value far outside its range can be loud enough to do harm
                     const auto number = (float) std::atof (value);
-                    const auto& ranges = exporter->getParameterRanges (i);
-                    exporter->setParameterValue (i, std::isnan (number) ? ranges.def : std::clamp (number, ranges.min, ranges.max));
+                    exporter->setParameterValue (i, isNan (number) ? exporter->getParameterRanges (i).def : limited (i, number));
                 }
         }
     }
@@ -1133,8 +1148,10 @@ bool PluginClap::receive (const void* data, size_t size)
                 event.newValue = (float) r.get<double>();
             else
                 event.type = r.get<uint8_t>() != 0 ? PageEvent::begin : PageEvent::end;
-            if (r.ok && index < numParameters)
+            if (r.ok && index < numParameters && ! isNan (event.newValue))
             {
+                if (event.type == PageEvent::value)
+                    event.newValue = limited (index, event.newValue);
                 const auto held = std::find (heldByPage.begin(), heldByPage.end(), index);
                 if (event.type == PageEvent::begin && held == heldByPage.end())
                     heldByPage.push_back (index);
