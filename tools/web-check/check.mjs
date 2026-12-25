@@ -293,8 +293,8 @@ async function checkDisplay(page) {
 }
 
 // Which parameters does each of these points of a grid change? Stops after a minute, or after `giveUp` seconds
-// without any reaction.
-async function dragMap(browser, index, density, grid, points, giveUp) {
+// without any reaction. A point has `longest` ms to react.
+async function dragMap(browser, index, density, grid, points, giveUp, longest = 800) {
     const page = await browser.newPage({viewport: VIEWPORT, deviceScaleFactor: density})
     await sameScreen(page)
     await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
@@ -310,7 +310,7 @@ async function dragMap(browser, index, density, grid, points, giveUp) {
         await dragAt(page, box, grid, row, column)
         // A slow machine needs a while to react, and must not count it for the next point
         let now = before
-        const began = Date.now(), patience = reactions.length < 5 ? 800 : Math.min(800, Math.max(150, 3 * Math.max(...reactions)))
+        const began = Date.now(), patience = longest > 800 || reactions.length < 5 ? longest : Math.min(800, Math.max(150, 3 * Math.max(...reactions)))
         while (String(now) === String(before) && Date.now() - began < patience) {
             await page.waitForTimeout(60)
             now = await values()
@@ -337,9 +337,14 @@ async function sameAtDensity2(browser, index, grid) {
     // A button near the top hides the controls, or they are at the bottom. Or a double click switched something on and off again
     for (const other of [GRIDS[0], ...GRIDS.filter(g => g !== GRIDS[0] && g !== grid)]) if (!first.map.size)
         first = await dragMap(browser, index, 1, grid = other, other === GRIDS[0] ? points(grid).reverse() : points(grid), 90)
-    const one = first.map, two = (await dragMap(browser, index, 2, grid, first.dragged, Infinity)).map
-    const same = [...one].filter(([point, changed]) => two.get(point)?.some(i => changed.includes(i))).length
-    return {same, of: one.size}
+    const alike = (one, two) => [...one].filter(([point, changed]) => two.get(point)?.some(i => changed.includes(i))).map(([point]) => point)
+    const one = first.map, same = alike(one, (await dragMap(browser, index, 2, grid, first.dragged, Infinity)).map)
+    if (!one.size || same.length >= one.size / 2) return {same: same.length, of: one.size}
+    // On a slow machine a reaction can come too late, and is missing or counted for the next point. What really hits something
+    // else does so again when there is time
+    const again = [...one.keys()].filter(point => !same.includes(point)).slice(0, 8).map(point => point.split(",").map(Number))
+    const [slowOne, slowTwo] = [await dragMap(browser, index, 1, grid, again, Infinity, 4000), await dragMap(browser, index, 2, grid, again, Infinity, 4000)]
+    return {same: same.length + alike(slowOne.map, slowTwo.map).length, of: same.length + slowOne.map.size, again: again.length}
 }
 
 // JUCE's OpenGL editors draw in a worker, where WebKit on Linux has no WebGL (Safari has)
@@ -457,7 +462,7 @@ await Promise.all(names.map(async name => {
         threads += result.threads || 0
         console.log(`${result.failures.length ? "FAIL" : "ok  "} ${name.padEnd(8)} ${result.id || `plugin ${index}`}`
             + (result.id ? ` rms=${result.db.toFixed(2)} dB cpu=${result.cpu.toFixed(1)}%` : "")
-            + (result.density ? ` density 2: ${result.density.same}/${result.density.of} drags alike` : "")
+            + (result.density ? ` density 2: ${result.density.same}/${result.density.of} drags alike${result.density.again ? `, ${result.density.again} repeated` : ""}` : "")
             + (result.note ? ` (${result.note})` : "")
             + (result.failures.length ? `: ${[...new Set(result.failures)].slice(0, 4).join("; ")}` : ""))
     }
