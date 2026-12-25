@@ -153,6 +153,7 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
             // can scroll by it. Not part of WebCLAP: other hosts ignore the message.
             case "unusedWheel": window.parent.postMessage({webclapWheel: m.dom}, "*"); break
             case "copyText": navigator.clipboard && navigator.clipboard.writeText(m.text).catch(() => {}); break
+            case "openLink": window.open(m.link, "_blank", "noopener"); break // a host's webview may ignore it
             case "textInput": break // desktop keyboards deliver text through key events
             case "progress": onProgress && onProgress(m); break
             case "valueText": window.dispatchEvent(new CustomEvent("webclap-value-text", {detail: m})); break

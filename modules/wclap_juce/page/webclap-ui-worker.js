@@ -232,6 +232,7 @@ async function init(message) {
         setCursor: name => post({type: "cursor", name}),
         requestSize: (width, height) => post({type: "requestSize", width, height}),
         copyText: text => post({type: "copyText", text}),
+        openLink: link => post({type: "openLink", link}),
         textInput: (active, x, y) => post({type: "textInput", active, x, y}),
         toPage: text => post({type: "toPage", text}),
         pickFiles: (accept, multiple, folder) => post({type: "pickFiles", accept, multiple, folder}),

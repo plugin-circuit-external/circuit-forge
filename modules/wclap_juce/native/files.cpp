@@ -14,6 +14,15 @@
 #include <fnmatch.h>
 #include <sys/stat.h>
 
+#if defined (__EMSCRIPTEN__)
+#include <emscripten.h>
+
+EM_JS (void, juce_webclap_js_open_link, (const char* link), {
+    const host = Module["webclapHost"];
+    if (host && host.openLink) host.openLink (UTF8ToString (link));
+});
+#endif
+
 namespace juce
 {
 
@@ -164,7 +173,20 @@ String File::getVersion() const         { return {}; }
 bool File::moveToTrash() const          { return deleteRecursively(); }
 void File::revealToUser() const         {}
 
-bool JUCE_CALLTYPE Process::openDocument (const String&, const String&) { return false; }
+// An editor opens web links in a new tab, through the page. There is nothing to open files with.
+bool JUCE_CALLTYPE Process::openDocument (const String& name, [[maybe_unused]] const String& parameters)
+{
+   #if defined (__EMSCRIPTEN__)
+    if (name.startsWithIgnoreCase ("https://") || name.startsWithIgnoreCase ("http://") || name.startsWithIgnoreCase ("mailto:"))
+    {
+        juce_webclap_js_open_link (name.toRawUTF8());
+        return true;
+    }
+   #else
+    ignoreUnused (name);
+   #endif
+    return false;
+}
 
 #if defined (__wasi__) && defined (_REENTRANT)
 
