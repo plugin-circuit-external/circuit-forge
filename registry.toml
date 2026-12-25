@@ -598,14 +598,14 @@ upstream = "https://github.com/Wamphyre/oXygen"
 license = "BSD-3-Clause"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 61
 release = "v1.2.3"
 commit = "88f8cea25c"
 kloc = 13.4
 risks = ["threads", "onnx/ml", "x86-simd"]
-note = "the machine-learning match hits need a look"
+note = "stereo only, no bypass for the whole plugin"
 
 [[plugin]]
 name = "Curvessor"
