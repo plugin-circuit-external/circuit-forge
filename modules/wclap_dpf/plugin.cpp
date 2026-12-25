@@ -748,8 +748,11 @@ clap_process_status PluginClap::process (const clap_process_t& process)
     if (soundOff)
         for (uint8_t channel = 0; channel < 16; ++channel)
         {
-            const uint8_t data[] { (uint8_t) (0xb0 | channel), 120, 0 };
-            addMidi (data, 3, 0);
+            for (const uint8_t controller : { 120, 123 }) // some plugins know only one of them
+            {
+                const uint8_t data[] { (uint8_t) (0xb0 | channel), controller, 0 };
+                addMidi (data, 3, 0);
+            }
         }
     soundOff = false;
     for (Note note; pageNotes.pop (note);)

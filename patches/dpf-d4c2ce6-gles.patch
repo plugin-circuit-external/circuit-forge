@@ -1,0 +1,381 @@
+diff --git a/dgl/src/NanoVG.cpp b/dgl/src/NanoVG.cpp
+--- a/dgl/src/NanoVG.cpp
++++ b/dgl/src/NanoVG.cpp
+@@ -406,9 +406,19 @@
+     glGetBooleanv(GL_BLEND, &blendEnabled);
+     glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrc);
+     glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDst);
++
++   #ifdef DGL_USE_OPENGL3
++    // NanoVG leaves without a program, but images, rectangles and sub-widgets may come next
++    GLint program = 0;
++    glGetIntegerv(GL_CURRENT_PROGRAM, &program);
++   #endif
+ 
+     if (fContext != nullptr)
+         nvgEndFrame(fContext);
++
++   #ifdef DGL_USE_OPENGL3
++    glUseProgram(static_cast<GLuint>(program));
++   #endif
+ 
+     // Restore blend state
+     if (blendEnabled)
+diff --git a/dgl/src/OpenGL.cpp b/dgl/src/OpenGL.cpp
+--- a/dgl/src/OpenGL.cpp
++++ b/dgl/src/OpenGL.cpp
+@@ -105,6 +105,9 @@
+         DISTRHO_SAFE_ASSERT(textureId != 0);
+     }
+     setupCalled = false;
++   #ifdef DGL_USE_GLES
++    rawDataLast = nullptr; // the same memory can have new contents
++   #endif
+     ImageBase::loadFromMemory(rdata, s, fmt);
+ }
+ 
+diff --git a/dgl/src/OpenGL3.cpp b/dgl/src/OpenGL3.cpp
+--- a/dgl/src/OpenGL3.cpp
++++ b/dgl/src/OpenGL3.cpp
+@@ -465,6 +465,10 @@
+ 
+     static const float trans[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+     glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, trans);
++   #else
++    // GLES 2 draws images whose size is not a power of two only like this
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    #endif
+ 
+     glPixelStorei(GL_PACK_ALIGNMENT, 1);
+@@ -714,6 +718,9 @@
+ 
+         static const float trans[] = { 0.0f, 0.0f, 0.0f, 0.0f };
+         glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, trans);
++       #else
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        #endif
+ 
+         glPixelStorei(GL_PACK_ALIGNMENT, 1);
+@@ -748,26 +755,19 @@
+         pData->isReady = true;
+     }
+ 
+-    GLfloat x, y, w, h;
+-
+-    if (pData->rotationAngle != 0)
+-    {
+-        // TODO
+-        x = -1;
+-        y = 1;
+-        w = (static_cast<double>(getWidth()) / gl3context.width) * 2;
+-        h = (static_cast<double>(getHeight()) / gl3context.height) * -2;
+-    }
+-    else
+-    {
+-        x = -1;
+-        y = 1;
+-        w = (static_cast<double>(getWidth()) / gl3context.width) * 2;
+-        h = (static_cast<double>(getHeight()) / gl3context.height) * -2;
+-    }
++    // corners in pixels, clockwise around the middle as in the OpenGL2 variant
++    const double w2 = getWidth() / 2.0, h2 = getHeight() / 2.0;
++    const double angle = pData->rotationAngle != 0 ? normValue * pData->rotationAngle * M_PI / 180.0 : 0.0;
++    const double c = std::cos(angle), sn = std::sin(angle);
++    const auto px = [&](const double x, const double y) {
++        return static_cast<GLfloat>((w2 + x * c - y * sn) / gl3context.width * 2 - 1);
++    };
++    const auto py = [&](const double x, const double y) {
++        return static_cast<GLfloat>((h2 + x * sn + y * c) / gl3context.height * -2 + 1);
++    };
+ 
+     const GLfloat vertices[] = {
+-        x, y, x, y + h, x + w, y + h, x + w, y,
++        px(-w2, -h2), py(-w2, -h2), px(-w2, h2), py(-w2, h2), px(w2, h2), py(w2, h2), px(w2, -h2), py(w2, -h2),
+         0.f, 0.f, 0.f, 1.f, 1.f, 1.f, 1.f, 0.f,
+     };
+     glBindBuffer(GL_ARRAY_BUFFER, gl3context.buffers[0]);
+@@ -789,8 +789,6 @@
+     glUniform1i(gl3context.usingTexture, 0);
+     glBindBuffer(GL_ARRAY_BUFFER, 0);
+     glBindTexture(GL_TEXTURE_2D, 0);
+-
+-    glDisable(GL_BLEND);
+ }
+ 
+ template class ImageBaseKnob<OpenGLImage>;
+@@ -984,9 +982,11 @@
+     OpenGL3GraphicsContext& gl3context = reinterpret_cast<OpenGL3GraphicsContext&>(graphicsContext);
+     const PuglArea size = puglGetSizeHint(view, PUGL_CURRENT_SIZE);
+ 
+-    gl3context.width = size.width;
+-    gl3context.height = size.height;
++    gl3context.width = size.width / autoScaleFactor;
++    gl3context.height = size.height / autoScaleFactor;
+     glUseProgram(gl3context.program);
++    glEnable(GL_BLEND);
++    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+ 
+     glViewport(0, 0, static_cast<GLsizei>(size.width), static_cast<GLsizei>(size.height));
+ }
+diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
+--- a/dgl/src/pugl-extra/wasm.c
++++ b/dgl/src/pugl-extra/wasm.c
+@@ -7,8 +7,10 @@
+ #include "../pugl-upstream/src/internal.h"
+ #include "../pugl-upstream/src/platform.h"
+ 
++#include <math.h>
+ #include <stdio.h>
+ 
++#include <emscripten/eventloop.h>
+ #include <emscripten/html5.h>
+ 
+ #ifdef __cplusplus
+@@ -96,19 +98,7 @@
+   const char* const className = view->world->strings[PUGL_CLASS_NAME];
+ 
+   if (!view->hints[PUGL_RESIZABLE]) {
+-    PuglArea size = puglGetSizeHint(view, PUGL_CURRENT_SIZE);
+-    if (!puglIsValidSize(size.width, size.height)) {
+-      size = puglGetSizeHint(view, PUGL_DEFAULT_SIZE);
+-    }
+-    EM_ASM({
+-      var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
+-      var width = parseInt($1 / window.devicePixelRatio);
+-      var height = parseInt($2 / window.devicePixelRatio);
+-      canvasWrapper.style.setProperty("min-width", width + 'px');
+-      canvasWrapper.style.setProperty("max-width", width + 'px');
+-      canvasWrapper.style.setProperty("min-height", height + 'px');
+-      canvasWrapper.style.setProperty("max-height", height + 'px');
+-    }, className, size.width, size.height);
++    // The page has the editor's size. A size from the cut off pixels would be smaller at some zoom levels
+   } else {
+     const PuglArea minSize = view->sizeHints[PUGL_MIN_SIZE];
+     if (puglIsValidArea(minSize)) {
+@@ -638,11 +628,12 @@
+   const long canvasY = wheelEvent->mouse.canvasY;
+ #else
+   const char* const className = view->world->strings[PUGL_CLASS_NAME];
+-  const double canvasX = wheelEvent->mouse.canvasX - EM_ASM_INT({
++  // canvasX and canvasY are always 0 in current Emscripten versions
++  const double canvasX = wheelEvent->mouse.clientX - EM_ASM_DOUBLE({
+     var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
+     return canvasWrapper.getBoundingClientRect().x;
+   }, className);
+-  const double canvasY = wheelEvent->mouse.canvasY - EM_ASM_INT({
++  const double canvasY = wheelEvent->mouse.clientY - EM_ASM_DOUBLE({
+     var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
+     return canvasWrapper.getBoundingClientRect().y;
+   }, className);
+@@ -650,18 +641,20 @@
+ 
+   PuglEvent event = {{PUGL_SCROLL, 0}};
+   event.scroll.time  = wheelEvent->mouse.timestamp / 1e3;
+-  event.scroll.x     = canvasX;
+-  event.scroll.y     = canvasY;
+-  event.scroll.xRoot = wheelEvent->mouse.screenX;
+-  event.scroll.yRoot = wheelEvent->mouse.screenY;
++  event.scroll.x     = canvasX * scaleFactor;
++  event.scroll.y     = canvasY * scaleFactor;
++  event.scroll.xRoot = wheelEvent->mouse.screenX * scaleFactor;
++  event.scroll.yRoot = wheelEvent->mouse.screenY * scaleFactor;
+   event.scroll.state = translateModifiers(wheelEvent->mouse.ctrlKey,
+                                           wheelEvent->mouse.shiftKey,
+                                           wheelEvent->mouse.altKey,
+                                           wheelEvent->mouse.metaKey);
+   event.scroll.direction = PUGL_SCROLL_SMOOTH;
+-  // FIXME handle wheelEvent->deltaMode
+-  event.scroll.dx = wheelEvent->deltaX * 0.01 * scaleFactor;
+-  event.scroll.dy = -wheelEvent->deltaY * 0.01 * scaleFactor;
++  // lines (Firefox with a mouse wheel) and pages count as 33 and 800 pixels
++  const double unit = wheelEvent->deltaMode == DOM_DELTA_LINE ? 33.0
++                    : wheelEvent->deltaMode == DOM_DELTA_PAGE ? 800.0 : 1.0;
++  event.scroll.dx = wheelEvent->deltaX * unit * 0.01 * scaleFactor;
++  event.scroll.dy = -wheelEvent->deltaY * unit * 0.01 * scaleFactor;
+ 
+   return puglDispatchEventWithContext(view, &event) == PUGL_SUCCESS ? EM_TRUE : EM_FALSE;
+ }
+@@ -706,13 +699,16 @@
+   PuglEvent event        = {{PUGL_CONFIGURE, 0}};
+   event.configure.x      = view->lastConfigure.x;
+   event.configure.y      = view->lastConfigure.y;
+-  event.configure.width  = width * scaleFactor;
+-  event.configure.height = height * scaleFactor;
++  // Rounded up: a cut off height makes DGL scale the picture down, which leaves a strip at the side
++  const int pixelWidth   = (int)ceil(width * scaleFactor - 0.001);
++  const int pixelHeight  = (int)ceil(height * scaleFactor - 0.001);
++  event.configure.width  = pixelWidth;
++  event.configure.height = pixelHeight;
+   puglDispatchEvent(view, &event);
+ 
+   emscripten_set_canvas_element_size(view->world->strings[PUGL_CLASS_NAME],
+-                                     width * scaleFactor,
+-                                     height * scaleFactor);
++                                     pixelWidth,
++                                     pixelHeight);
+ 
+ #ifdef __MOD_DEVICES__
+   if (isFullscreen) {
+@@ -894,6 +890,8 @@
+       view->backend->destroy(view);
+     }
+     free(view->impl->clipboardData);
++    while (view->impl->numTimers != 0)
++      puglStopTimer(view, view->impl->timers[0]->id);
+     free(view->impl->timers);
+     free(view->impl);
+   }
+@@ -1007,28 +1005,14 @@
+   return PUGL_SUCCESS;
+ }
+ 
+-static EM_BOOL
+-puglTimerLoopCallback(double timeout, void* const arg)
++static void
++puglTimerCallback(void* const arg)
+ {
+-  PuglTimer*     const timer = (PuglTimer*)arg;
+-  PuglInternals* const impl  = timer->view->impl;
++  const PuglTimer* const timer = (const PuglTimer*)arg;
+ 
+-  // only handle active timers
+-  for (uint32_t i=0; i<impl->numTimers; ++i)
+-  {
+-    if (impl->timers[i].id == timer->id)
+-    {
+-      PuglEvent event = {{PUGL_TIMER, 0}};
+-      event.timer.id  = timer->id;
+-      puglDispatchEventWithContext(timer->view, &event);
+-      return EM_TRUE;
+-    }
+-  }
+-
+-  return EM_FALSE;
+-
+-  // unused
+-  (void)timeout;
++  PuglEvent event = {{PUGL_TIMER, 0}};
++  event.timer.id  = timer->id;
++  puglDispatchEventWithContext(timer->view, &event); // may stop this timer, which frees it
+ }
+ 
+ PuglStatus
+@@ -1036,36 +1020,37 @@
+ {
+   printf("DONE: %s %d\n", __func__, __LINE__);
+   PuglInternals* const impl = view->impl;
+-  const uint32_t timerIndex = impl->numTimers++;
+ 
+-  if (impl->timers == NULL)
+-    impl->timers = (PuglTimer*)malloc(sizeof(PuglTimer));
+-  else
+-    impl->timers = (PuglTimer*)realloc(impl->timers, sizeof(PuglTimer) * timerIndex);
++  puglStopTimer(view, id);
+ 
+-  PuglTimer* const timer = &impl->timers[timerIndex];
++  PuglTimer** const timers = (PuglTimer**)realloc(impl->timers, sizeof(PuglTimer*) * (impl->numTimers + 1));
++  if (timers == NULL)
++    return PUGL_NO_MEMORY;
++  impl->timers = timers;
++
++  PuglTimer* const timer = (PuglTimer*)malloc(sizeof(PuglTimer));
++  if (timer == NULL)
++    return PUGL_NO_MEMORY;
+   timer->view = view;
+   timer->id = id;
++  timer->interval = emscripten_set_interval(puglTimerCallback, timeout * 1e3, timer);
+ 
+-  emscripten_set_timeout_loop(puglTimerLoopCallback, timeout * 1e3, timer);
++  impl->timers[impl->numTimers++] = timer;
+   return PUGL_SUCCESS;
+ }
+ 
+ PuglStatus
+ puglStopTimer(PuglView* const view, const uintptr_t id)
+ {
+-  printf("DONE: %s %d\n", __func__, __LINE__);
+   PuglInternals* const impl = view->impl;
+ 
+-  if (impl->timers == NULL || impl->numTimers == 0)
+-    return PUGL_FAILURE;
+-
+   for (uint32_t i=0; i<impl->numTimers; ++i)
+   {
+-    if (impl->timers[i].id == id)
++    if (impl->timers[i]->id == id)
+     {
+-      memmove(impl->timers + i, impl->timers + (i + 1), sizeof(PuglTimer) * (impl->numTimers - 1));
+-      --impl->numTimers;
++      emscripten_clear_interval(impl->timers[i]->interval);
++      free(impl->timers[i]);
++      impl->timers[i] = impl->timers[--impl->numTimers];
+       return PUGL_SUCCESS;
+     }
+   }
+diff --git a/dgl/src/pugl-extra/wasm.h b/dgl/src/pugl-extra/wasm.h
+--- a/dgl/src/pugl-extra/wasm.h
++++ b/dgl/src/pugl-extra/wasm.h
+@@ -14,6 +14,7 @@
+ struct PuglTimer {
+   PuglView* view;
+   uintptr_t id;
++  int interval;
+ };
+ 
+ struct PuglWorldInternalsImpl {
+@@ -41,7 +42,7 @@
+ #endif
+   PuglViewHintValue supportsTouch;
+   char* clipboardData;
+-  struct PuglTimer* timers;
++  struct PuglTimer** timers; // pointers, because the browser holds on to each timer
+ };
+ 
+ #endif // PUGL_SRC_WASM_H
+diff --git a/dgl/src/Window.cpp b/dgl/src/Window.cpp
+--- a/dgl/src/Window.cpp
++++ b/dgl/src/Window.cpp
+@@ -579,13 +579,9 @@
+ 
+     puglSetGeometryConstraints(pData->view, minimumWidth, minimumHeight, keepAspectRatio);
+ 
++    // UI::PrivateData::createNextWindow has scaled the window already: only the drawing has to follow
+     if (scaleFactor != 1.0 && automaticallyScale && resizeNowIfAutoScaling)
+-    {
+-        const Size<uint> size(getSize());
+-
+-        setSize(d_roundToUnsignedInt(size.getWidth() * scaleFactor),
+-                d_roundToUnsignedInt(size.getHeight() * scaleFactor));
+-    }
++        pData->autoScaleFactor = scaleFactor;
+ }
+ #endif
+ 
+diff --git a/dgl/src/pugl.cpp b/dgl/src/pugl.cpp
+--- a/dgl/src/pugl.cpp
++++ b/dgl/src/pugl.cpp
+@@ -317,12 +317,16 @@
+             return status;
+     }
+    #elif defined(DISTRHO_OS_WASM)
+-    const char* const className = view->world->strings[PUGL_CLASS_NAME];
+-    EM_ASM({
+-      var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
+-      canvasWrapper.style.setProperty("min-width", parseInt($1 / window.devicePixelRatio) + 'px');
+-      canvasWrapper.style.setProperty("min-height", parseInt($2 / window.devicePixelRatio) + 'px');
+-    }, className, width, height);
++    // A fixed size is the page's. Rounded twice, this one could be a pixel larger at 50 % zoom
++    if (view->hints[PUGL_RESIZABLE])
++    {
++        const char* const className = view->world->strings[PUGL_CLASS_NAME];
++        EM_ASM({
++          var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
++          canvasWrapper.style.setProperty("min-width", parseInt($1 / window.devicePixelRatio) + 'px');
++          canvasWrapper.style.setProperty("min-height", parseInt($2 / window.devicePixelRatio) + 'px');
++        }, className, width, height);
++    }
+    #elif defined(DISTRHO_OS_WINDOWS)
+     // nothing
+    #elif defined(HAVE_X11)
