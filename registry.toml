@@ -489,14 +489,14 @@ upstream = "https://github.com/tiagolr/qdelay"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 178
 release = "v1.2.3"
 commit = "3130de7bbb"
 kloc = 9.5
 risks = ["url"]
-note = "same author as RipplerX"
+note = "finished module compared with the original engine bit for bit"
 
 [[plugin]]
 name = "Aeolus"
