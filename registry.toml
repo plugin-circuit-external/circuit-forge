@@ -307,12 +307,13 @@ license = "AGPL-3.0"
 framework = "juce-cmake"
 type = "effect"
 wave = "1"
-status = "porting"
+status = "blocked"
 stars = 660
 release = "v2.1.1"
 commit = "3cb88238fa"
 kloc = 86.5
 risks = ["threads", "url"]
+note = "the author forbids the name Fire for builds by others; half ported, waits for a new name or permission"
 
 [[plugin]]
 name = "Noise Repellent"
@@ -349,7 +350,7 @@ license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
 wave = "1"
-status = "candidate"
+status = "porting"
 stars = 396
 release = "v1.1.1"
 commit = "985ed20943"
