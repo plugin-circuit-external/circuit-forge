@@ -535,13 +535,14 @@ upstream = "https://github.com/xunil-cloud/CloudReverb"
 license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 stars = 150
 release = "v0.5"
 commit = "9b913eab82"
 kloc = 9.3
 risks = ["threads"]
+note = "compared with the original engine bit for bit, stereo only"
 
 [[plugin]]
 name = "Two Filters"
