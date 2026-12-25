@@ -71,7 +71,7 @@ uint32_t unscaled (uint size, double scale)
 void createUi()
 {
     ui = std::make_unique<UIExporter> (
-        nullptr, 0, 48000.0,
+        &ui, 0, 48000.0, // never null: DPF takes such a UI for a temporary one and ignores its addIdleCallback()
         [] (void*, uint32_t index, bool started)
         {
             protocol::Writer w (protocol::gesture);
