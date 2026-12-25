@@ -126,6 +126,7 @@ take the next one.
 | The user's presets or other files are gone after reopening the editor | The module has to keep them: `wclap_juce/file_sync.h`, one `FileSync` in each half. It takes any name inside the folder; don't write your own with a list of allowed names |
 | Importing a preset file | Check that it is one before copying it or changing anything. Make its name legal (`File::createLegalFileName`), its extension lower case, and use that one name for file, menu and state |
 | Menus of combo boxes lie over the box, with a scroll arrow | JUCE 8 does that for `withItemThatMustBeVisible`. Override `getOptionsForComboBoxPopupMenu` without it (ZL Inflator) |
+| A damaged state silences the plugin, but not the native one | `size_t` has 32 bits: `count * sizeof (float)` wraps and passes the check. Divide the bytes that are there instead (Noise Repellent) |
 | Links to web pages | They open in a new tab (`URL::launchInDefaultBrowser`). A native host's webview may ignore that. Files and folders can't be opened |
 | Something follows the host's tempo | "Transport plays" on the test page, or `{type: "transport", tempo: 120}` to its host. Try it stopped, playing and without any |
 | Settings saved in the editor are lost | The editor's files live in memory until it closes. Say so in the notes; what a session needs belongs in the state |
