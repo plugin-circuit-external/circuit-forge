@@ -168,45 +168,49 @@ async function followsHost(page) {
     return false
 }
 
-// Drags over a grid until the module reports another parameter value
+// Drags over a grid until the module reports another parameter value. Returns the grid that did it, null if none.
+// The finer one is for editors that are mostly a drawing area, with a few small controls between the coarse one's points. It drags
+// down, for a control that is at its maximum already.
+const GRIDS = [{rows: 8, distance: -40}, {rows: 24, distance: 40}]
 async function dragSomething(page) {
     const values = () => page.locator("#params").innerText()
     const before = await values(), box = await page.locator("#plugin").boundingBox()
-    if (!box) return false
-    for (let row = 1; row < 8; row++) for (let column = 1; column < 12; column++) {
-        const x = box.x + box.width * column / 12, y = box.y + box.height * row / 8
+    if (!box) return null
+    for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < 12; column++) {
+        const x = box.x + box.width * column / 12, y = box.y + box.height * row / grid.rows
         await page.mouse.move(x, y)
         await page.mouse.down()
-        await page.mouse.move(x + 6, y - 40, {steps: 4})
+        await page.mouse.move(x + 6, y + grid.distance, {steps: 4})
         await page.mouse.up()
         await page.waitForTimeout(150)
-        if (await values() !== before) return true
+        if (await values() !== before) return grid
         await page.keyboard.press("Escape") // a menu that opened
     }
-    return false
+    return null
 }
 
 // Saves the state, changes a parameter in the editor and loads the state again, with the editor open: some editors are built anew
-// for that and crash. Returns what went wrong.
+// for that and crash. Returns what went wrong, and the grid that dragged something.
 async function dragAndRestore(page) {
     const values = () => page.locator("#params").innerText()
     const info = page.locator("#stateInfo"), before = await values()
     await page.locator("#saveState").click()
     await page.waitForFunction(() => /^save/.test(document.getElementById("stateInfo").textContent), null, {timeout: 20000})
     const saved = /^saved [1-9]/.test(await info.innerText())
-    if (!await dragSomething(page)) return "dragging in the editor changed no parameter"
-    if (!saved) return "saving the state failed"
+    const grid = await dragSomething(page)
+    if (!grid) return {grid, problem: "dragging in the editor changed no parameter"}
+    if (!saved) return {grid, problem: "saving the state failed"}
     await page.locator("#loadState").click()
     for (let i = 0; i < 20; i++) {
         await page.waitForTimeout(250)
         if (await values() === before) break
     }
     await page.waitForTimeout(1000) // for the editor to fail
-    return await values() === before ? null : "loading the saved state with the editor open didn't bring the parameters back"
+    return {grid, problem: await values() === before ? null : "loading the saved state with the editor open didn't bring the parameters back"}
 }
 
 // Which parameters does each point of a grid change?
-async function dragMap(browser, index, density) {
+async function dragMap(browser, index, density, grid) {
     const page = await browser.newPage({viewport: VIEWPORT, deviceScaleFactor: density})
     await sameScreen(page)
     await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
@@ -215,11 +219,11 @@ async function dragMap(browser, index, density) {
     const values = () => page.evaluate(() => [...document.querySelectorAll("#params .param")].map(p => p.textContent))
     const box = await page.locator("#plugin").boundingBox(), map = new Map(), reactions = [] // ms
     let before = await values()
-    for (let row = 1; row < 8; row++) for (let column = 1; column < 12; column++) {
-        const x = box.x + box.width * column / 12, y = box.y + box.height * row / 8
+    for (let row = 1; row < grid.rows; row++) for (let column = 1; column < 12; column++) {
+        const x = box.x + box.width * column / 12, y = box.y + box.height * row / grid.rows
         await page.mouse.move(x, y)
         await page.mouse.down()
-        await page.mouse.move(x + 6, y - 40, {steps: 4})
+        await page.mouse.move(x + 6, y + grid.distance, {steps: 4})
         await page.mouse.up()
         // A slow machine needs a while to react, and must not count it for the next point
         let now = before
@@ -239,8 +243,8 @@ async function dragMap(browser, index, density) {
 }
 
 // An editor that mixes up pixels and points draws well at density 2, but the mouse hits something else
-async function sameAtDensity2(browser, index) {
-    const [one, two] = await Promise.all([dragMap(browser, index, 1), dragMap(browser, index, 2)])
+async function sameAtDensity2(browser, index, grid) {
+    const [one, two] = await Promise.all([dragMap(browser, index, 1, grid), dragMap(browser, index, 2, grid)])
     const same = [...one].filter(([point, changed]) => two.get(point)?.some(i => changed.includes(i))).length
     return {same, of: one.size}
 }
@@ -324,13 +328,13 @@ async function checkPlugin(name, browser, index) {
         }
         if (!drawn) failures.push("the editor is blank")
         ;(pictures[index] ??= {})[name] = png
-        const problem = await dragAndRestore(page)
+        const {grid, problem} = await dragAndRestore(page)
         if (problem) failures.push(problem)
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
         if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()
         if (sound.params && name === "chromium" && !process.env.BROWSERS) {
-            const {same, of} = sound.density = await sameAtDensity2(browser, index)
+            const {same, of} = sound.density = await sameAtDensity2(browser, index, grid || GRIDS[0])
             if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same parameters`)
         }
     }
