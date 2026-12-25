@@ -68,7 +68,8 @@ for wanted in ("clap_entry", "malloc", "free", "memory", "_initialize", "__indir
     if wanted not in exports:
         errors.append(f"doesn't export {wanted}")
 forge = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-private = {folder.encode() for folder in (os.path.expanduser("~"), forge) if folder.count("/") > 1 or folder == "/root"}
+drive = "/".join(forge.split("/")[:3]) if forge.startswith("/Volumes/") else forge # the port may be beside the kit there
+private = {folder.encode() for folder in (os.path.expanduser("~"), forge, drive) if folder.count("/") > 1 or folder == "/root"}
 for folder, _, names in os.walk(sys.argv[1]):
     for file in names:
         content = open(os.path.join(folder, file), "rb").read()

@@ -110,6 +110,8 @@ take the next one.
 | "has a ui/ folder, but the module offers no editor" | The framework switched its GUI off for the module, so it offers no `clap.gui`. The check used to pass this |
 | The sound starts only after a while, or never on web hosts | Something waits for `on_main_thread`. A host may call it late: be ready after `activate` |
 | The editor crashes when a state is loaded or a preset chosen from outside | It was built anew without `processor->editorBeingDeleted (editor)` before deleting the old one, as every plugin wrapper does |
+| After reopening, the editor shows something else than the module plays, and clicks don't help | The editor sets parameters itself while it opens (reloads the chosen preset, say). For 300 ms after a state arrives, `editor_bridge.h` takes such changes for echoes of it and doesn't send them. Keep the editor from doing that (Schrammel OJD's bypass) |
+| Rust in the bundle | Its standard library brings crates that `cargo tree` doesn't list: `share/doc/rust/COPYRIGHT-library.html` of the toolchain has their notices |
 | Presets, A/B or locks in the open editor are wrong after loading a state | They aren't parameters. Compare them once per frame in `wclap_ui_frame`, and build an editor anew that reads them only when it is made (Room Reverb's `editor.cpp`) |
 | "loading the saved state … didn't bring the parameters back" | The state is wrong, or a module without JUCE or DPF doesn't call the host's `params.rescan` after loading |
 | `getParameters()` in `editor.cpp` doesn't compile | The plugin hides it with its own. `processor->juce::AudioProcessor::getParameters()` works everywhere |

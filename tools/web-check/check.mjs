@@ -210,8 +210,9 @@ async function dragAndRestore(page) {
     return {grid, problem: await values() === before ? null : "loading the saved state with the editor open didn't bring the parameters back"}
 }
 
-// Which parameters does each point of a grid change?
-async function dragMap(browser, index, density, grid) {
+// Which parameters does each of these points of a grid change? Stops after a minute, or after `giveUp` seconds
+// without any reaction.
+async function dragMap(browser, index, density, grid, points, giveUp) {
     const page = await browser.newPage({viewport: VIEWPORT, deviceScaleFactor: density})
     await sameScreen(page)
     await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
@@ -220,7 +221,10 @@ async function dragMap(browser, index, density, grid) {
     const values = () => page.evaluate(() => [...document.querySelectorAll("#params .param")].map(p => p.textContent))
     const box = await page.locator("#plugin").boundingBox(), map = new Map(), reactions = [] // ms
     let before = await values()
-    for (let row = 1; row < grid.rows; row++) for (let column = 1; column < 12; column++) {
+    const started = Date.now(), dragged = []
+    for (const [row, column] of points) {
+        if (Date.now() - started > 1000 * (map.size ? Math.max(60, giveUp) : giveUp)) break
+        dragged.push([row, column])
         const x = box.x + box.width * column / 12, y = box.y + box.height * row / grid.rows
         await page.mouse.move(x, y)
         await page.mouse.down()
@@ -240,12 +244,16 @@ async function dragMap(browser, index, density, grid) {
         await page.keyboard.press("Escape")
     }
     await page.close()
-    return map
+    return {map, dragged}
 }
 
 // An editor that mixes up pixels and points draws well at density 2, but the mouse hits something else
 async function sameAtDensity2(browser, index, grid) {
-    const [one, two] = await Promise.all([dragMap(browser, index, 1, grid), dragMap(browser, index, 2, grid)])
+    const points = grid => Array.from({length: (grid.rows - 1) * 11}, (_, i) => [Math.floor(i / 11) + 1, i % 11 + 1])
+    let first = await dragMap(browser, index, 1, grid, points(grid), 30)
+    if (!first.map.size) // a button near the top hides the controls, or they are at the bottom
+        first = await dragMap(browser, index, 1, grid = GRIDS[0], points(grid).reverse(), 90)
+    const one = first.map, two = (await dragMap(browser, index, 2, grid, first.dragged, Infinity)).map
     const same = [...one].filter(([point, changed]) => two.get(point)?.some(i => changed.includes(i))).length
     return {same, of: one.size}
 }
@@ -336,7 +344,8 @@ async function checkPlugin(name, browser, index) {
         await page.close()
         if (sound.params && name === "chromium" && !process.env.BROWSERS) {
             const {same, of} = sound.density = await sameAtDensity2(browser, index, grid || GRIDS[0])
-            if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same parameters`)
+            if (!of) failures.push("the drags at pixel density 1 and 2 changed no parameter")
+            else if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same parameters`)
         }
     }
     await blank.close()
