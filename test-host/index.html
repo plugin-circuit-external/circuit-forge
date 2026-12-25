@@ -43,6 +43,11 @@
                 <label><input id="callbacks" type="checkbox" checked> Host calls on_main_thread</label>
                 <span class="muted" title="Off: behave like a host that ignores request_callback. The plugin then sends page updates from process.">(off tests the fallback)</span>
             </div>
+            <div class="row">
+                <label><input id="transport" type="checkbox"> Transport plays</label>
+                <input id="tempo" type="number" value="120" min="20" max="400" title="Beats per minute, 4/4">
+                <span class="muted">(off: the host has none)</span>
+            </div>
             <div id="midi" class="row muted"></div>
             <div class="row">
                 <label for="notesOut">Notes out</label>

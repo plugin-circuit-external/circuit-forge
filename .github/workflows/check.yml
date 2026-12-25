@@ -29,6 +29,11 @@ jobs:
           git clone -q https://github.com/DISTRHO/DPF DPF
           git -C DPF checkout -q 461ea6d45d842d273ae4d53ad5490e43459419cc
           git -C DPF submodule update -q --init --recursive
+      - name: Buses, MIDI output and transport in JUCE plugins
+        run: |
+          JOBS=$(nproc) circuit-forge/scripts/build-port.sh circuit-forge/examples/juce-buses
+          for bin in circuit-forge/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$PWD/$bin:$PATH; done
+          node circuit-forge/tools/buses-check.mjs circuit-forge/build/bundles/juce-buses.wclap
       - name: Build
         run: DPF="$PWD/DPF" JOBS=$(nproc) circuit-forge/scripts/build-port.sh circuit-forge/examples/dpf-example
       - name: Check

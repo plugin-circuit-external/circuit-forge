@@ -54,6 +54,7 @@ const render = async ({worklet, index}) => {
     let sum = 0, bad = 0, phase = 0
     const blocks = 750, began = performance.now()
     for (let block = 0; block < blocks && !error; block++) {
+        if (block === 375) await host.handle({type: "transport", tempo: 120}) // the first second without, some plugins forget that
         if (block === 0 || block === 500) await host.handle({type: "note", on: block === 0, key: 60, velocity: 0.8})
         const input = new Float32Array(128).map(() => 0.25 * Math.sin(phase += 0.0576))
         const output = [[new Float32Array(128), new Float32Array(128)]]

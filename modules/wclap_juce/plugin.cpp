@@ -117,6 +117,9 @@ public:
         info.setIsPlaying (has (CLAP_TRANSPORT_IS_PLAYING));
         info.setIsRecording (has (CLAP_TRANSPORT_IS_RECORDING));
         info.setIsLooping (has (CLAP_TRANSPORT_IS_LOOP_ACTIVE));
+        if (has (CLAP_TRANSPORT_IS_LOOP_ACTIVE) && has (CLAP_TRANSPORT_HAS_BEATS_TIMELINE))
+            info.setLoopPoints (juce::AudioPlayHead::LoopPoints { (double) transport.loop_start_beats / (double) CLAP_BEATTIME_FACTOR,
+                                                                  (double) transport.loop_end_beats / (double) CLAP_BEATTIME_FACTOR });
         return info;
     }
 
@@ -192,6 +195,7 @@ private:
     // audio thread while active, main thread otherwise
     void readEvents (const clap_input_events_t& events, bool withNotes);
     void writeEvents (const clap_output_events_t& events);
+    void writeMidi (const clap_output_events_t& events);
 
     // any thread
     void setFrom (Origin origin, Parameter& p, float value);
@@ -234,6 +238,7 @@ private:
     juce::MidiBuffer midi, missedMidi; // missed: events of blocks the processor didn't get to see
     juce::AudioBuffer<float> scratch;
     std::vector<float*> channels;
+    std::vector<int> inputPorts, outputPorts; // channels of each enabled bus, fixed after init
     double sampleRate = 0.0;
 
     // between the threads
@@ -321,18 +326,28 @@ struct Extensions
         [] (const clap_plugin_t* p, const clap_istream_t* stream) { return self (p).loadState (*stream); }
     };
 
+    /** The bus of a port: buses that are off have none. */
+    static const juce::AudioProcessor::Bus* findBus (juce::AudioProcessor& processor, bool isInput, int port)
+    {
+        for (int i = 0; i < processor.getBusCount (isInput); ++i)
+            if (auto* bus = processor.getBus (isInput, i); bus->getNumberOfChannels() > 0 && port-- == 0)
+                return bus;
+        return nullptr;
+    }
+
     static constexpr clap_plugin_audio_ports_t audioPorts {
-        [] (const clap_plugin_t* p, bool isInput) { return (uint32_t) ((isInput ? self (p).processor->getMainBusNumInputChannels() : self (p).processor->getMainBusNumOutputChannels()) > 0 ? 1 : 0); },
+        [] (const clap_plugin_t* p, bool isInput) { return (uint32_t) (isInput ? self (p).inputPorts : self (p).outputPorts).size(); },
         [] (const clap_plugin_t* p, uint32_t index, bool isInput, clap_audio_port_info_t* info)
         {
-            auto& processor = *self (p).processor;
-            const auto numChannels = isInput ? processor.getMainBusNumInputChannels() : processor.getMainBusNumOutputChannels();
-            if (index != 0 || numChannels == 0)
+            const auto& ports = isInput ? self (p).inputPorts : self (p).outputPorts;
+            if (index >= ports.size())
                 return false;
+            const auto numChannels = ports[index];
+            const auto* bus = findBus (*self (p).processor, isInput, (int) index);
             *info = {};
-            info->id = isInput ? 0 : 1;
-            copy (info->name, sizeof (info->name), processor.getBus (isInput, 0)->getName());
-            info->flags = CLAP_AUDIO_PORT_IS_MAIN;
+            info->id = index * 2 + (isInput ? 0 : 1);
+            copy (info->name, sizeof (info->name), bus->getName());
+            info->flags = bus->isMain() ? CLAP_AUDIO_PORT_IS_MAIN : 0u;
             info->channel_count = (uint32_t) numChannels;
             info->port_type = numChannels == 1 ? CLAP_PORT_MONO : numChannels == 2 ? CLAP_PORT_STEREO : nullptr;
             info->in_place_pair = CLAP_INVALID_ID;
@@ -340,13 +355,16 @@ struct Extensions
         }
     };
 
+    static bool hasNotes (const clap_plugin_t* p, bool isInput) { return isInput ? self (p).processor->acceptsMidi() : self (p).processor->producesMidi(); }
+
     static constexpr clap_plugin_note_ports_t notePorts {
-        [] (const clap_plugin_t* p, bool isInput) { return (uint32_t) (isInput && self (p).processor->acceptsMidi() ? 1 : 0); },
+        [] (const clap_plugin_t* p, bool isInput) { return hasNotes (p, isInput) ? 1u : 0u; },
         [] (const clap_plugin_t* p, uint32_t index, bool isInput, clap_note_port_info_t* info)
         {
-            if (index != 0 || ! isInput || ! self (p).processor->acceptsMidi())
+            if (index != 0 || ! hasNotes (p, isInput))
                 return false;
             *info = {};
+            info->id = isInput ? 0 : 1;
             info->supported_dialects = CLAP_NOTE_DIALECT_CLAP | CLAP_NOTE_DIALECT_MIDI;
             info->preferred_dialect = CLAP_NOTE_DIALECT_MIDI;
             copy (info->name, sizeof (info->name), "Notes");
@@ -465,6 +483,13 @@ bool Plugin::init()
         indexById[parameters[i].id] = i;
     }
 
+    if (getPluginInfo().enableAllBuses)
+        processor->enableAllBuses();
+    for (const auto isInput : { true, false })
+        for (int i = 0; i < processor->getBusCount (isInput); ++i)
+            if (const auto numChannels = processor->getBus (isInput, i)->getNumberOfChannels(); numChannels > 0)
+                (isInput ? inputPorts : outputPorts).push_back (numChannels);
+
     processor->setPlayHead (&playHead);
     processor->addListener (this);
     extension = createPageExtension();
@@ -478,9 +503,9 @@ bool Plugin::init()
 
 bool Plugin::activate (double rate, uint32_t maxFrames)
 {
-    const auto numIn = processor->getMainBusNumInputChannels(), numOut = processor->getMainBusNumOutputChannels();
+    const auto numIn = processor->getTotalNumInputChannels(), numOut = processor->getTotalNumOutputChannels();
     sampleRate = rate;
-    processor->setPlayConfigDetails (numIn, numOut, rate, (int) maxFrames);
+    processor->setRateAndBufferSizeDetails (rate, (int) maxFrames);
     processor->prepareToPlay (rate, (int) maxFrames);
 
     const auto numChannels = juce::jmax (numIn, numOut);
@@ -518,23 +543,30 @@ clap_process_status Plugin::process (const clap_process_t& process)
     if (process.in_events != nullptr)
         readEvents (*process.in_events, true);
 
-    // The processor works in place on the outputs; inputs without an output of their own go through scratch
-    const auto* input = process.audio_inputs_count > 0 ? &process.audio_inputs[0] : nullptr;
-    auto* output = process.audio_outputs_count > 0 ? &process.audio_outputs[0] : nullptr;
-    for (size_t ch = 0; ch < channels.size(); ++ch)
-    {
-        auto* destination = output != nullptr && ch < output->channel_count ? output->data32[ch] : scratch.getWritePointer ((int) ch);
-        channels[ch] = destination;
-        if (input != nullptr && ch < input->channel_count)
+    // The processor works in place on the outputs, the channels of all buses in a row; inputs without an output of their
+    // own go through scratch
+    size_t ch = 0;
+    for (size_t port = 0; port < outputPorts.size(); ++port)
+        for (int i = 0; i < outputPorts[port]; ++i, ++ch)
         {
-            if (input->data32[ch] != destination)
-                std::memcpy (destination, input->data32[ch], sizeof (float) * (size_t) numFrames);
+            const auto* output = port < process.audio_outputs_count ? &process.audio_outputs[port] : nullptr;
+            channels[ch] = output != nullptr && (uint32_t) i < output->channel_count ? output->data32[i] : scratch.getWritePointer ((int) ch);
         }
-        else
+    for (; ch < channels.size(); ++ch)
+        channels[ch] = scratch.getWritePointer ((int) ch);
+
+    ch = 0;
+    for (size_t port = 0; port < inputPorts.size(); ++port)
+        for (int i = 0; i < inputPorts[port]; ++i, ++ch)
         {
-            std::fill (destination, destination + numFrames, 0.0f);
+            const auto* input = port < process.audio_inputs_count ? &process.audio_inputs[port] : nullptr;
+            if (input == nullptr || (uint32_t) i >= input->channel_count)
+                std::fill (channels[ch], channels[ch] + numFrames, 0.0f);
+            else if (input->data32[i] != channels[ch])
+                std::memcpy (channels[ch], input->data32[i], sizeof (float) * (size_t) numFrames);
         }
-    }
+    for (; ch < channels.size(); ++ch)
+        std::fill (channels[ch], channels[ch] + numFrames, 0.0f);
 
     juce::AudioBuffer<float> buffer (channels.data(), (int) channels.size(), numFrames);
     {
@@ -549,11 +581,16 @@ clap_process_status Plugin::process (const clap_process_t& process)
                 if (missedMidi.data.size() < 32768) // never grows, a paused plugin drops what is too much
                     missedMidi.addEvent (event.data, event.numBytes, 0);
             buffer.clear();
+            midi.clear(); // what is left in it goes out below
         }
     }
 
     if (process.out_events != nullptr)
-        writeEvents (*process.out_events);
+    {
+        writeEvents (*process.out_events); // all at the block's start, so before the notes
+        if (processor->producesMidi())
+            writeMidi (*process.out_events);
+    }
 
     if (timerId == CLAP_INVALID_ID && (pageOpen || anyForPage || latencyChanged || stateChanged || stateChangedByPage || infoChanged
             || (extension != nullptr && extension->needsMainThread (*processor)) || juce::webclap::getNumPostedMessages() != dispatchedMessages)
@@ -637,6 +674,19 @@ void Plugin::writeEvents (const clap_output_events_t& events)
         events.try_push (&events, &event.header);
     }
     writeValues();
+}
+
+void Plugin::writeMidi (const clap_output_events_t& events)
+{
+    for (const auto message : midi)
+    {
+        if (message.numBytes > 3) // no sysex
+            continue;
+        clap_event_midi_t event {};
+        event.header = { sizeof (event), (uint32_t) message.samplePosition, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0 };
+        std::copy (message.data, message.data + message.numBytes, event.data);
+        events.try_push (&events, &event.header);
+    }
 }
 
 void Plugin::setFrom (Origin origin, Parameter& p, float value)
@@ -898,7 +948,7 @@ const void* Plugin::getExtension (const char* id) const
     if (is (CLAP_EXT_PARAMS))        return &Extensions::params;
     if (is (CLAP_EXT_STATE))         return &Extensions::state;
     if (is (CLAP_EXT_AUDIO_PORTS))   return &Extensions::audioPorts;
-    if (is (CLAP_EXT_NOTE_PORTS))    return processor->acceptsMidi() ? &Extensions::notePorts : nullptr;
+    if (is (CLAP_EXT_NOTE_PORTS))    return processor->acceptsMidi() || processor->producesMidi() ? &Extensions::notePorts : nullptr;
     if (is (CLAP_EXT_LATENCY))       return &Extensions::latency;
     if (is (CLAP_EXT_TAIL))          return &Extensions::tail;
     if (is (CLAP_EXT_TIMER_SUPPORT)) return &Extensions::timer;

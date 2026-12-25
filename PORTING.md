@@ -118,7 +118,9 @@ take the next one.
 | A preset sounds different with the editor closed | The original applies part of it in editor code. Do that in the processor |
 | A folder list in the editor stays empty | It is read by a `TimeSliceThread`, and the editor has no threads. If `startThread()` fails, call the clients from a timer (Dexed's `CartManager`) |
 | It builds here, but a file is missing in CI | The original's `.gitignore` covers it: `git status --ignored`, then `git add -f` |
-| MIDI output, sysex from the host | The kit has neither. Say so in the notes, and don't let the plugin build messages nobody gets |
+| Sidechain or more outputs are missing | Buses the plugin turns on by default are there. For others set `enableAllBuses` in `PluginInfo`, but only if the plugin has a setting for the sidechain: hosts connect silence to one nobody uses |
+| MIDI output | Works for messages of up to 3 bytes, with `JucePlugin_ProducesMidiOutput=1` and `producesMidi()`. There is no sysex, in or out: say so in the notes, and don't let the plugin build messages nobody gets |
+| Something follows the host's tempo | "Transport plays" on the test page, or `{type: "transport", tempo: 120}` to its host. Try it stopped, playing and without any |
 | Settings saved in the editor are lost | The editor's files live in memory until it closes. Say so in the notes; what a session needs belongs in the state |
 | `signal.h` errors in JUCE | The plugin needs `LINUX=1` for its own code, and JUCE looks at the same name. Set it only on the plugin's files (`set_source_files_properties`) |
 | Something works in the original and not here, and the plugin brings its own JUCE | Compare that JUCE with the original of the same version (`diff -ru`): authors change it, and their functions still compile with ours but nobody calls them |

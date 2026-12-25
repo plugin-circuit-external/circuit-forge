@@ -243,6 +243,7 @@ class ClapHost extends AudioWorkletProcessor {
                 if (!this.ready || !this.webview) return
                 this.fn(this.webview + 8)(this.plugin, this.copyIn(m.bytes), m.bytes.byteLength)
                 break
+            case "transport": this.tempo = m.tempo; break // beats per minute, 0: no transport
             case "param":
                 this.events.push({type: EVENT.PARAM_VALUE, id: m.id, value: m.value})
                 break
@@ -457,6 +458,9 @@ class ClapHost extends AudioWorkletProcessor {
         this.valuePtr = this.alloc(8)
         this.infoPtr = this.alloc(1320)
         this.steadyTime = 0n
+        this.transport = this.alloc(104) // clap_event_transport
+        this.tempo ??= 0
+        this.beats = 0
 
         this.ostream = this.alloc(8)
         this.install(this.ostream + 4, ["i32", "i32", "i64"], ["i64"], (_s, ptr, size) => {
@@ -633,6 +637,25 @@ class ClapHost extends AudioWorkletProcessor {
 
     // ---------------------------------------------------------------------------------------------------------
 
+    // Playing in 4/4, from the moment a tempo is set
+    writeTransport(v) {
+        v.setUint32(this.processPtr + 12, this.tempo ? this.transport : 0, true)
+        if (!this.tempo) return this.beats = 0
+        const at = this.transport, fixed = x => BigInt(Math.round(x * 2147483648)), bar = Math.floor(this.beats / 4)
+        this.u8.fill(0, at, at + 104)
+        v.setUint32(at, 104, true)
+        v.setUint16(at + 10, 9, true)                       // CLAP_EVENT_TRANSPORT
+        v.setUint32(at + 16, 1 | 2 | 4 | 8 | 16, true)      // has tempo, beats, seconds, time signature; is playing
+        v.setBigInt64(at + 24, fixed(this.beats), true)
+        v.setBigInt64(at + 32, fixed(this.beats * 60 / this.tempo), true)
+        v.setFloat64(at + 40, this.tempo, true)
+        v.setBigInt64(at + 88, fixed(bar * 4), true)
+        v.setInt32(at + 96, bar, true)
+        v.setUint16(at + 100, 4, true)
+        v.setUint16(at + 102, 4, true)
+        this.beats += QUANTUM / sampleRate * this.tempo / 60
+    }
+
     process(inputs, outputs) {
         if (!this.ready) return true
         try {
@@ -640,6 +663,7 @@ class ClapHost extends AudioWorkletProcessor {
             this.writeEvents()
             v.setBigUint64(this.processPtr, this.steadyTime, true)
             v.setUint32(this.processPtr + 8, QUANTUM, true)
+            this.writeTransport(v)
             this.inputPorts.forEach((port, k) => {
                 const source = inputs[k]
                 port.channels.forEach((channel, ch) => {

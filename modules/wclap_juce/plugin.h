@@ -35,6 +35,9 @@ struct PluginInfo
     const char* editorPage = "/ui/index.html"; // in the bundle, nullptr for no editor
     std::uint32_t editorWidth = 800;           // until the page reports the editor's own size
     std::uint32_t editorHeight = 600;
+    /** Offers every input and output bus, also those the plugin leaves off by default. Hosts connect silence to a sidechain
+        nobody uses: only for plugins that take it in use with a setting of their own, not as soon as the bus is on. */
+    bool enableAllBuses = false;
 };
 
 /** Defined by the port. */

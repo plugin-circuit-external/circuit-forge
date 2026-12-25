@@ -289,6 +289,8 @@ document.getElementById("reopen").addEventListener("click", () => {
     frame.src = "about:blank"
     setTimeout(openGui, 100)
 })
+for (const id of ["transport", "tempo"]) document.getElementById(id).addEventListener("change", () =>
+    node.port.postMessage({type: "transport", tempo: document.getElementById("transport").checked ? Number(document.getElementById("tempo").value) || 120 : 0}))
 document.getElementById("callbacks").addEventListener("change", event =>
     node.port.postMessage({type: "honourCallbacks", value: event.target.checked}))
 
