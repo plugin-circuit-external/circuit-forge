@@ -49,7 +49,7 @@ const checkState = process.env.CHECK_STATE ? [...readFileSync(process.env.CHECK_
 const worklet = readFileSync(join(forge, "test-host/clap-host-worklet.js"), "utf8")
 
 // Runs the test host's processor outside an audio context: 2 s with a note and a sine input, as fast as it goes
-const render = async ({worklet, index, state}) => {
+const render = async ({worklet, index, state, key}) => {
     let Processor, error = null, info = null, threads = 0, events = 0, notes = 0
     class Base {
         port = {postMessage: m => {
@@ -74,7 +74,7 @@ const render = async ({worklet, index, state}) => {
     const blocks = 750, began = performance.now()
     for (let block = 0; block < blocks && !error; block++) {
         if (block === 375) await host.handle({type: "transport", tempo: 120}) // the first second without, some plugins forget that
-        if (block === 0 || block === (info.noteEffect ? 650 : 500)) await host.handle({type: "note", on: block === 0, key: 60, velocity: 0.8})
+        if (block === 0 || block === (info.noteEffect ? 650 : 500)) await host.handle({type: "note", on: block === 0, key, velocity: 0.8})
         if (info.noteEffect && block % 40 === 20)
             for (const data of [[0xb0, 1, block % 128], [0xb0, 74, block % 128], [0xe0, 0, block % 128], [0xd0, block % 128, 0]]) await host.handle({type: "midi", data})
         const input = new Float32Array(128).map(() => 0.25 * Math.sin(phase += 0.0576))
@@ -234,10 +234,20 @@ const stateLines = page => page.evaluate(() => new Promise((done, failed) => {
 // What the editor's controls change
 const inputs = stateOnly ? stateLines : parameters
 
+// The key to play and what to type into the editor instead of dragging (check_note and check_keys in wclap/port.toml)
+const checkNote = Number(process.env.CHECK_NOTE ?? 60), checkKeys = process.env.CHECK_KEYS
+
 async function dragSomething(page) {
     const values = () => inputs(page)
     const before = await values(), box = await page.locator("#plugin").boundingBox()
     if (!box) return null
+    if (checkKeys) {
+        await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+        await page.waitForTimeout(150)
+        await page.keyboard.type(checkKeys, {delay: 50})
+        await page.waitForTimeout(500)
+        return await values() !== before ? {typed: true} : null
+    }
     for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < columnsOf(grid); column++) {
         await dragAt(page, box, grid, row, column)
         await page.waitForTimeout(150)
@@ -260,7 +270,7 @@ async function dragAndRestore(page) {
     await page.waitForFunction(() => /^save/.test(document.getElementById("stateInfo").textContent), null, {timeout: 20000})
     const saved = /^saved [1-9]/.test(await info.innerText())
     const grid = await dragSomething(page)
-    if (!grid) return {grid, problem: `dragging in the editor changed ${stateOnly ? "nothing in the state" : "no parameter"}`}
+    if (!grid) return {grid, problem: `${checkKeys ? "typing" : "dragging"} in the editor changed ${stateOnly ? "nothing in the state" : "no parameter"}`}
     if (stateOnly && await parameters(page) !== untouched) return {grid, problem: "metadata.json says stateOnly, but dragging in the editor changes a parameter"}
     if (!saved) return {grid, problem: "saving the state failed"}
     await page.locator("#loadState").click()
@@ -442,10 +452,10 @@ async function comparePictures() {
 async function checkPlugin(name, browser, index) {
     const failures = [], blank = await browser.newPage()
     await blank.goto(`${origin}/blank`)
-    const sound = await blank.evaluate(render, {worklet, index, state: checkState})
+    const sound = await blank.evaluate(render, {worklet, index, state: checkState, key: checkNote})
     if (sound.error) return {failures: [sound.error]}
     if (checkState) {
-        const without = await blank.evaluate(render, {worklet, index})
+        const without = await blank.evaluate(render, {worklet, index, key: checkNote})
         if (without.error || without.bad) failures.push(`without the check_state: ${without.error || "output isn't finite"}`)
         // A note effect may pass on what it gets, all the controllers and the one note
         else if (sound.events === null ? !(without.db < -100) : without.notes > 1) failures.push("wclap/port.toml has a check_state, but the plugin makes sound or notes of its own without it")
@@ -491,7 +501,8 @@ async function checkPlugin(name, browser, index) {
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
         if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()
-        if ((sound.params || stateOnly) && !displayOnly && name === "chromium" && !process.env.BROWSERS) {
+        if (checkKeys) sound.note = "typed into the editor, nothing to drag"
+        if ((sound.params || stateOnly) && !displayOnly && !checkKeys && name === "chromium" && !process.env.BROWSERS) {
             const {same, of} = sound.density = await sameAtDensity2(browser, index, grid || GRIDS[0])
             if (!of) failures.push(`the drags at pixel density 1 and 2 changed ${stateOnly ? "nothing in the state" : "no parameter"}`)
             else if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same ${stateOnly ? "part of the state" : "parameters"}`)

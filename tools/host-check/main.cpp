@@ -194,6 +194,8 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 	auto *ports = static_cast<const clap_plugin_audio_ports *>(ext(CLAP_EXT_AUDIO_PORTS));
 	paramCount = params ? params->count(plugin) : 0;
 	const bool noteEffect = isNoteEffect(plugin);
+	const char *noteName = std::getenv("CHECK_NOTE");
+	const int16_t checkNote = noteName ? int16_t(std::atoi(noteName)) : 60;
 	NotesOut notesOut;
 	Ports inputs(plugin, ports, true), outputs(plugin, ports, false);
 	if (const char *problem = loadCheckState(plugin, state)) return problem;
@@ -223,12 +225,12 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 			const int noteEnd = noteEffect ? 325 : 150; // an arpeggiator needs it while the transport plays
 			if (block == 0 || block == noteEnd)
 				events.notes.push_back({{sizeof(clap_event_note), 0, CLAP_CORE_EVENT_SPACE_ID,
-					uint16_t(block == 0 ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0, 60, 0.8});
+					uint16_t(block == 0 ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0, checkNote, 0.8});
 			if (noteEffect)
 				for (const auto &[at, on] : {std::pair{song + 10, true}, {song + bar + 100, true}, {song + 2 * bar + 200, false}})
 					if (block == at)
 						events.notes.push_back({{sizeof(clap_event_note), 0, CLAP_CORE_EVENT_SPACE_ID,
-							uint16_t(on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0, 60, 0.8});
+							uint16_t(on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0, checkNote, 0.8});
 			for (uint32_t i = 0; i < blockSize; ++i, phase += 0.0576)
 				for (auto &port : inputs.data)
 					for (auto &channel : port) channel[i] = 0.25f * float(std::sin(phase));

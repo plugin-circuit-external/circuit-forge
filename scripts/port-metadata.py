@@ -359,6 +359,11 @@ def main():
     check_state.unlink(missing_ok=True)
     if "check_state" in config:
         shutil.copyfile(port / config["check_state"], check_state)
+    for key in ("check_note", "check_keys"):
+        file = FORGE / f"build/metadata/{name}/{key.replace('_', '-')}"
+        file.unlink(missing_ok=True)
+        if key in config:
+            file.write_text(str(config[key]))
 
     for file in licence_files(port):
         shutil.copyfile(file, bundle / file.name)

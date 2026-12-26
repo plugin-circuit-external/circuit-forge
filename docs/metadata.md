@@ -59,6 +59,9 @@ pattern in the state. The drags then have to change the saved state, and loading
 `check_state = "wclap/check-state.bin"` is for a plugin that is silent until the user loads something, such as a sampler without a
 sample: a state of the plugin that makes it sound. The check loads it before it listens. Without it the plugin has to be silent.
 
+`check_note = 36` is the key the check plays, for a plugin that does nothing at 60. `check_keys = "n"` is for an editor that is worked with the
+keyboard only, natively too: the check types this after a click into the middle instead of dragging, and it has to change something.
+
 A port with several bundles has a `[bundle.<name>]` for each, with what differs there: usually `title` and `description`.
 
 `notice` of a source file without lines takes its first comment. Without `notice`, the entry only corrects the name, licence

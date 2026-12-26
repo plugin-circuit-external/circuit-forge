@@ -12,6 +12,10 @@ failed=0
 # port-metadata.sh puts it there: the state of a plugin that is silent without one
 state=$forge/build/metadata/$(basename "$bundle" .wclap)/check-state
 if [ -f "$state" ]; then export CHECK_STATE=$state; else unset CHECK_STATE; fi
+# the key it plays, if that isn't 60, and the keys to type into an editor that has nothing to drag
+note=${state%-state}-note keys=${state%-state}-keys
+if [ -f "$note" ]; then export CHECK_NOTE=$(cat "$note"); else unset CHECK_NOTE; fi
+if [ -f "$keys" ]; then export CHECK_KEYS=$(cat "$keys"); else unset CHECK_KEYS; fi
 for bin in "$forge"/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$bin:$PATH; done # the pinned Node, not the system's
 
 # native <label> <bridge>: builds host-check against a bridge once, runs it with a home folder of its own
