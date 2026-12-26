@@ -1,10 +1,11 @@
-# NIH-plug plugins (Rust) with a VIZIA editor for WebAssembly, see docs/nih-plug.md. The port has wclap/Cargo.toml with one
+# NIH-plug plugins (Rust) with a VIZIA or egui editor for WebAssembly, see docs/nih-plug.md. The port has wclap/Cargo.toml with one
 # static library for both halves.
 #
-#   circuit_forge_nih_module(<target> BUNDLE <dir> LIBRARY <name> PLUGIN <crate folder> FRAMEWORK <folder with nih_plug>)
-#   circuit_forge_nih_editor(<target> BUNDLE <dir> LIBRARY <name> PLUGIN <crate folder> FRAMEWORK <folder with nih_plug>
+#   circuit_forge_nih_module(<target> BUNDLE <dir> LIBRARY <name> PLUGIN <crate folder> [FRAMEWORK <folder with nih_plug>])
+#   circuit_forge_nih_editor(<target> BUNDLE <dir> LIBRARY <name> PLUGIN <crate folder> [FRAMEWORK <folder with nih_plug>]
 #                            [PAGE <index.html>])
-#       LIBRARY is the name in wclap/Cargo.toml. <target> can hold more C++ sources, but needs none.
+#       LIBRARY is the name in wclap/Cargo.toml. <target> can hold more C++ sources, but needs none. Without FRAMEWORK NIH-plug comes
+#       from the git revision in the original's Cargo.lock.
 #
 # The Rust toolchain comes from scripts/fetch-rust.sh. CIRCUIT_FORGE_RUST (environment) is its folder.
 

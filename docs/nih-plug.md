@@ -1,21 +1,23 @@
 # Porting a NIH-plug plugin
 
-NIH-plug plugins (Rust) build as WCLAPs with their own VIZIA editor, which draws through femtovg on WebGL 2 in the page. Read
+NIH-plug plugins (Rust) build as WCLAPs with their own VIZIA or egui editor, which draws through femtovg or egui_glow on WebGL 2 in the page. Read
 [PORTING.md](../PORTING.md) first, this is only what is special about them.
 
-Tried with two plugins, Polarity SC Dark (`plugin-circuit-external/polarity-sc-dark`) and Spectrata, both with a vendored NIH-plug and VIZIA
-`patched-2024-05-06`, in Chromium, WebKit and Firefox on macOS. egui and iced editors, plugins without an editor, MIDI and polyphonic modulation are **untested**.
+Tried with Polarity SC Dark (`plugin-circuit-external/polarity-sc-dark`) and Spectrata, both with a vendored NIH-plug and VIZIA
+`patched-2024-05-06`, and with MIDI Curves, a note effect with NIH-plug `28b149e` from git and egui 0.31, in Chromium, WebKit and Firefox on macOS. iced editors,
+plugins without an editor and polyphonic modulation are **untested**.
 
 | Part | What it does |
 | --- | --- |
 | `cmake/circuit-forge-nih.cmake` | `circuit_forge_nih_module()` and `circuit_forge_nih_editor()`. They run Cargo |
 | `scripts/fetch-rust.sh` | The pinned Rust with both targets, in `.rust` or `CIRCUIT_FORGE_RUST`. `build-port.sh` and CI run it for these ports only |
 | `scripts/nih_crates.py` | Copies and patches the crates, writes the manifest and the lock file Cargo gets |
-| `patches/rust/<name>.patch` | For nih_plug, nih_plug_vizia, vizia, baseview, femtovg |
+| `patches/rust/<name>.patch` | For nih_plug, nih_plug_vizia, vizia, baseview, femtovg, nih_plug_egui, egui-baseview |
 | `modules/wclap_nih/plugin.cpp` | Wraps NIH-plug's own CLAP in one with `clap.webview/3`: the page, messages, gestures |
 | `modules/wclap_nih/editor.cpp`, `page/` | The page's end: a second copy of the plugin, without audio, with the real editor |
 | `modules/wclap_nih/rust/wclap_nih` | For the port's Rust code: messages of its own, the user's files, dialogs, downloads |
 | `modules/wclap_nih/rust/nih_plug_vizia` | `nih_plug_vizia` in both halves: the real one in the page, only `ViziaState` in the module |
+| `modules/wclap_nih/rust/nih_plug_egui` | The same for `nih_plug_egui` and `EguiState`. The package is `wclap_nih_egui` |
 | `modules/wclap_nih/rust/open` | the crate `open` for a page: a new tab |
 
 ## The port's `wclap/`
@@ -33,8 +35,8 @@ else()
 endif()
 ```
 
-`PLUGIN` is the crate's folder, `FRAMEWORK` the folder with `nih_plug` and `nih_plug_vizia`. A plugin that takes them from git has no such
-folder in its checkout: **untested**, it needs a submodule or a download first.
+`PLUGIN` is the crate's folder, `FRAMEWORK` the folder with `nih_plug` and `nih_plug_vizia`. Leave it out for a
+plugin that takes them from git: `nih_crates.py` downloads the revision in its `Cargo.lock`.
 
 `Cargo.toml` is the manifest for WebAssembly, a `staticlib` with the plugin's own `lib.rs`. `@PORT@` is the checkout, `@CRATES@` the folder
 with the patched crates. Leave out `standalone`, `vst3`, `assert_process_allocs` and what only desktops have (`rfd`, `directories`). Versions come
@@ -63,6 +65,21 @@ an enum. Loading doesn't wait for `process()`, as in the original: a parameter r
 | `directories` | A folder in memory, kept by the module |
 | `triple_buffer`, atomics the audio thread fills | Fill them in `page.rs` from messages |
 | `nih_export_vst3!`, `impl Vst3Plugin` | `#[cfg(not(target_family = "wasm"))]` |
+
+## egui
+
+`module.rs` ends in `nih_plug_egui::create_page_editor()`. egui itself needs no change: glow knows Emscripten, and egui_glow takes the context for OpenGL ES 3. The
+patch for egui-baseview has the clipboard and links. egui's default fonts have four licences, which `port.toml` names with `files = […]`, as MIDI Curves' does.
+
+`create_egui_editor()` keeps its state between openings, and a page is a new program each time: what only that state holds starts anew.
+
+An editor that writes into something `process()` reads, as MIDI Curves' curve tables, does so in the page only. `module.rs` has to do the same when the
+persisted field changes: compare it in `update()` and `closed()`.
+
+## MIDI
+
+`AUDIO_IO_LAYOUTS` is `&[]` for WebAssembly in a note effect. The audio thread doesn't wait while a state is loaded and the plugin initialized again; the notes and
+controllers of these blocks come with the next one, at its start.
 
 ## How it works
 

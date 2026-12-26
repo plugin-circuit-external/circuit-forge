@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""nih_crates.py <port checkout> <plugin's crate folder> <framework folder> <cargo> <out>
+"""nih_crates.py <port checkout> <plugin's crate folder> <framework folder, or ""> <cargo> <out>
 
 Prepares the Rust build of a NIH-plug port (cmake/circuit-forge-nih.cmake runs it):
 
   <out>/port/Cargo.toml               the port's wclap/Cargo.toml, with @PORT@ (the checkout) and @CRATES@ filled in. Beside it links
                                       to what the plugin's crate folder has: its code may include files from there
   <out>/port/Cargo.lock               the checkout's, less what isn't needed: the versions are the original's
-  <out>/crates/<name>                 the plugin's framework folder (nih_plug, nih_plug_vizia ...), the kit's crates
+  <out>/crates/<name>                 the plugin's framework folder (nih_plug, nih_plug_vizia ...; without one, those of NIH-plug's
+                                      repository in the version of Cargo.lock), the kit's crates
                                       (modules/wclap_nih/rust) and the crates that need a patch (patches/rust)
 
 A crate of the framework folder is patched with patches/rust/<name>.patch. Any other patch there is for a crate or a git
@@ -28,6 +29,8 @@ from pathlib import Path
 
 FORGE = Path(__file__).resolve().parent.parent
 PATCHES = FORGE / "patches/rust"
+EDITORS = ("nih_plug_vizia", "nih_plug_egui")
+PACKAGES = set()  # names in Cargo.lock
 
 
 def fail(message):
@@ -35,7 +38,9 @@ def fail(message):
 
 
 def patches_for(name):
-    return [p for p in [PATCHES / f"{name}.patch", *sorted(PATCHES.glob(f"{name}-*.patch"))] if p.exists()]
+    # egui-baseview.patch isn't one of egui's
+    variants = [p for p in sorted(PATCHES.glob(f"{name}-*.patch")) if p.stem not in PACKAGES]
+    return [p for p in [PATCHES / f"{name}.patch", *variants] if p.exists()]
 
 
 def apply_patch(name, folder):
@@ -73,15 +78,40 @@ def download(package, folder):
         shutil.rmtree(folder / ".git")
 
 
+def framework_from_lock(packages, out):
+    """nih_plug and the editor's crate beside it, like the folder that other plugins bring, for one that takes both from git"""
+    packages = {p["name"]: p for p in packages if p["name"] in ("nih_plug", *EDITORS) and p.get("source", "").startswith("git+")}
+    if "nih_plug" not in packages:
+        fail("nih_plug doesn't come from git: say FRAMEWORK")
+    folder = out / f"framework-{packages['nih_plug']['source'].split('#')[1][:8]}"
+    if not folder.exists():
+        partial = out / "partial"
+        shutil.rmtree(partial, ignore_errors=True)
+        partial.mkdir(parents=True)
+        download(packages["nih_plug"], partial / "all")
+        (partial / "framework/nih_plug").mkdir(parents=True)
+        for name in ("Cargo.toml", "LICENSE", "src", "nih_plug_derive"):
+            (partial / "all" / name).rename(partial / "framework/nih_plug" / name)
+        manifest = partial / "framework/nih_plug/Cargo.toml"
+        manifest.write_text(re.sub(r"^\[workspace\]\n.*?^\]\n", "", manifest.read_text(), flags=re.S | re.M))
+        for editor in packages.keys() - {"nih_plug"}:
+            (partial / "all" / editor).rename(partial / "framework" / editor)
+            manifest = partial / "framework" / editor / "Cargo.toml"
+            manifest.write_text(manifest.read_text().replace('path = ".."', 'path = "../nih_plug"'))
+        (partial / "framework").rename(folder)
+        shutil.rmtree(partial)
+    return folder
+
+
 def packages_of_editor(packages):
-    """What nih_plug_vizia needs, without nih_plug: its standalone feature can have another version of the same crate, and [patch]
+    """What nih_plug_vizia or nih_plug_egui needs, without nih_plug: its standalone feature can have another version of the same crate, and [patch]
     has room for one"""
     def find(dependency):
         name, version, source = (dependency.split() + [None, None])[:3]
         return [p for p in packages if p["name"] == name and version in (None, p["version"])
                 and (source is None or p.get("source", "").split("#")[0] == source.strip("()").split("#")[0])]
 
-    found, waiting = [], find("nih_plug_vizia")
+    found, waiting = [], [package for editor in EDITORS for package in find(editor)]
     while waiting:
         package = waiting.pop()
         if package not in found and package["name"] != "nih_plug":
@@ -115,16 +145,18 @@ def write(path, text):
 
 
 def main():
-    port, plugin, framework, cargo, out = (Path(argument).resolve() for argument in sys.argv[1:6])
+    port, plugin, framework, cargo, out = (Path(argument).resolve() if argument else None for argument in sys.argv[1:6])
     original_lock = (port / "Cargo.lock").read_text()
     packages = tomllib.loads(original_lock)["package"]
+    PACKAGES.update(package["name"] for package in packages)
     work, cache = out / "new", out / "download"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
 
+    framework = framework or framework_from_lock(packages, out)
     ours = set()
     for folder in [*framework.iterdir(), *(FORGE / "modules/wclap_nih/rust").iterdir()]:
-        if not (folder / "Cargo.toml").exists():
+        if not (folder / "Cargo.toml").exists() or folder.name in EDITORS and not (framework / folder.name).exists():
             continue
         # The kit's stand-in for a crate gets another folder: the plugin has the real one, too
         name = f"wclap_{folder.name}" if folder.name in ours else folder.name

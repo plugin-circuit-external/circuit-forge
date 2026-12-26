@@ -13,7 +13,7 @@ new file mode 100644
 index 0000000..105caa6
 --- /dev/null
 +++ b/src/emscripten/mod.rs
-@@ -0,0 +1,338 @@
+@@ -0,0 +1,347 @@
 +//! One window in a web page: a canvas with a WebGL 2 context, for wasm32-unknown-emscripten without threads.
 +//!
 +//! The page (circuit-forge's modules/wclap_nih) creates the canvas and its context before it opens the window, and calls
@@ -152,6 +152,15 @@ index 0000000..105caa6
 +        // The page answers with a new size of the canvas
 +        unsafe { baseview_web_request_size(size.width, size.height) };
 +    }
++
++    /// The canvas takes the focus itself when the user clicks it. Newer versions ask for these two.
++    #[allow(dead_code)]
++    pub fn has_focus(&mut self) -> bool {
++        true
++    }
++
++    #[allow(dead_code)]
++    pub fn focus(&mut self) {}
 +
 +    pub fn set_mouse_cursor(&mut self, cursor: MouseCursor) {
 +        if self.window.cursor.replace(cursor) != cursor {

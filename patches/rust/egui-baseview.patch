@@ -1,0 +1,125 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 9bb1e0b..7bfdd01 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -38,6 +38,8 @@ raw-window-handle-06 = { package = "raw-window-handle", version = "0.6", optiona
+ # TODO: Enable wayland feature when baseview gets wayland support.
+ copypasta = { version = "0.10", default-features = false, features = ["x11"] }
+ log = "0.4"
+-open = "5.1"
+ pollster = { version = "0.4", optional = true }
+ thiserror = "2.0"
++
++[target.'cfg(not(target_os = "emscripten"))'.dependencies]
++open = "5.1"
+diff --git a/src/lib.rs b/src/lib.rs
+index 6c57307..90ea8b7 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -6,3 +6,5 @@ pub use window::{EguiWindow, Queue};
+ 
+ pub use egui;
+ pub use renderer::GraphicsConfig;
++#[cfg(target_os = "emscripten")]
++mod web;
+diff --git a/src/web.rs b/src/web.rs
+new file mode 100644
+index 0000000..9bdb3fc
+--- /dev/null
++++ b/src/web.rs
+@@ -0,0 +1,57 @@
++//! The clipboard and links in a web page. It provides the functions of the `extern` block.
++
++use std::cell::RefCell;
++use std::error::Error;
++use std::ffi::{c_char, CStr, CString};
++
++use copypasta::ClipboardProvider;
++
++type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync + 'static>>;
++
++extern "C" {
++    fn baseview_web_copy(text: *const c_char);
++    fn wclap_nih_js_open_link(link: *const c_char);
++}
++
++thread_local! {
++    static PASTED: RefCell<String> = const { RefCell::new(String::new()) };
++}
++
++/// A page may read the clipboard only when the user pastes: it calls this before it sends the key. The name is the one the
++/// page also uses for VIZIA.
++#[no_mangle]
++unsafe extern "C" fn vizia_web_paste(text: *const c_char) {
++    let text = CStr::from_ptr(text).to_string_lossy().into_owned();
++    PASTED.with(|pasted| *pasted.borrow_mut() = text);
++}
++
++pub(crate) struct ClipboardContext;
++
++impl ClipboardContext {
++    pub(crate) fn new() -> Result<Self> {
++        Ok(Self)
++    }
++}
++
++impl ClipboardProvider for ClipboardContext {
++    fn get_contents(&mut self) -> Result<String> {
++        Ok(PASTED.with(|pasted| pasted.borrow().clone()))
++    }
++
++    fn set_contents(&mut self, text: String) -> Result<()> {
++        let text = CString::new(text)?;
++        unsafe { baseview_web_copy(text.as_ptr()) };
++        PASTED.with(|pasted| *pasted.borrow_mut() = text.into_string().unwrap_or_default());
++        Ok(())
++    }
++}
++
++/// In place of the `open` crate: web links only.
++pub(crate) fn that_detached(link: &str) -> std::io::Result<()> {
++    if !link.starts_with("https://") && !link.starts_with("http://") {
++        return Err(std::io::ErrorKind::Unsupported.into());
++    }
++    let link = CString::new(link)?;
++    unsafe { wclap_nih_js_open_link(link.as_ptr()) };
++    Ok(())
++}
+diff --git a/src/window.rs b/src/window.rs
+index 346f08e..530927f 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -4,11 +4,15 @@ use baseview::{
+     Event, EventStatus, PhySize, Window, WindowHandle, WindowHandler, WindowOpenOptions,
+     WindowScalePolicy,
+ };
++#[cfg(not(target_os = "emscripten"))]
++use copypasta::ClipboardContext;
+ use copypasta::ClipboardProvider;
+ use egui::{pos2, vec2, Pos2, Rect, Rgba, ViewportCommand};
+ use keyboard_types::Modifiers;
+ use raw_window_handle::HasRawWindowHandle;
+ 
++#[cfg(target_os = "emscripten")]
++use crate::web::{self as open, ClipboardContext};
+ use crate::{renderer::Renderer, GraphicsConfig};
+ 
+ pub struct Queue<'a> {
+@@ -91,7 +95,7 @@ where
+ 
+     renderer: Renderer,
+ 
+-    clipboard_ctx: Option<copypasta::ClipboardContext>,
++    clipboard_ctx: Option<ClipboardContext>,
+ 
+     physical_size: PhySize,
+     scale_policy: WindowScalePolicy,
+@@ -169,7 +173,7 @@ where
+         let mut queue = Queue::new(&mut bg_color, &mut close_requested, &mut physical_size);
+         (build)(&egui_ctx, &mut queue, &mut state);
+ 
+-        let clipboard_ctx = match copypasta::ClipboardContext::new() {
++        let clipboard_ctx = match ClipboardContext::new() {
+             Ok(clipboard_ctx) => Some(clipboard_ctx),
+             Err(e) => {
+                 log::error!("Failed to initialize clipboard: {}", e);

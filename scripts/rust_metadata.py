@@ -20,7 +20,8 @@ PLACEHOLDER = re.compile(r"Copyright \(c\) <year> <copyright holders>|<copyright
 FONTS = {"tabler-icons": {"name": "Tabler Icons", "license": "MIT", "url": "https://tabler.io/icons", "notice": "licenses/tabler-icons.txt"},
          "Noto Sans": {"license": "OFL-1.1", "url": "https://fonts.google.com/noto/specimen/Noto+Sans", "notice": "licenses/fonts/OFL-1.1.txt"},
          "Roboto": {"license": "Apache-2.0", "url": "https://fonts.google.com/specimen/Roboto", "notice": "licenses/Apache-2.0.txt"}}
-REPOSITORIES = {"nih_plug": "https://github.com/robbert-vdh/nih-plug", "nih_plug_vizia": "https://github.com/robbert-vdh/nih-plug"}
+REPOSITORIES = {"nih_plug": "https://github.com/robbert-vdh/nih-plug", "nih_plug_vizia": "https://github.com/robbert-vdh/nih-plug",
+                "nih_plug_egui": "https://github.com/robbert-vdh/nih-plug"}
 
 
 def web_url(url):
