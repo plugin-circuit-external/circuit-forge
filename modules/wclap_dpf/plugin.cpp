@@ -203,7 +203,7 @@ private:
 
     // audio thread while active, main thread otherwise
     void readEvents (const clap_input_events_t& events, bool withNotes);
-    void exchangeEvents (const clap_output_events_t* events, uint32_t lastFrame);
+    void exchangeEvents (const clap_output_events_t* events, uint32_t lastFrame, bool hasRun);
     /** A value far outside its range can be loud enough to do harm. */
     float limited (uint32_t index, float value) const
     {
@@ -386,7 +386,7 @@ struct Extensions
         {
             if (in != nullptr)
                 self (p).readEvents (*in, false);
-            self (p).exchangeEvents (out, 0);
+            self (p).exchangeEvents (out, 0, false);
             self (p).requestMainThread();
         }
     };
@@ -716,9 +716,16 @@ void PluginClap::setTime ([[maybe_unused]] const clap_process_t& process)
     if (const auto* t = process.transport)
     {
         time.playing = (t->flags & CLAP_TRANSPORT_IS_PLAYING) != 0 && (t->flags & CLAP_TRANSPORT_IS_WITHIN_PRE_ROLL) == 0;
-        time.frame = process.steady_time >= 0 ? (uint64_t) process.steady_time : 0;
         if ((t->flags & CLAP_TRANSPORT_HAS_TEMPO) != 0)
             bbt.beatsPerMinute = t->tempo;
+
+        // DPF's own wrapper takes steady_time, which counts on when the song stops or jumps: in its other formats it is the song's position
+        double frame = process.steady_time >= 0 ? (double) process.steady_time : 0.0;
+        if ((t->flags & CLAP_TRANSPORT_HAS_SECONDS_TIMELINE) != 0)
+            frame = (double) t->song_pos_seconds / (double) CLAP_SECTIME_FACTOR * exporter->getSampleRate();
+        else if ((t->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) != 0 && bbt.beatsPerMinute > 0.0)
+            frame = (double) t->song_pos_beats / (double) CLAP_BEATTIME_FACTOR * 60.0 / bbt.beatsPerMinute * exporter->getSampleRate();
+        time.frame = frame > 0.0 ? (uint64_t) std::llround (std::min (frame, 1e15)) : 0; // unsigned: a count-in is at 0
 
         constexpr uint32_t both = CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_HAS_TIME_SIGNATURE;
         if ((t->flags & both) == both && t->tsig_num > 0)
@@ -745,6 +752,10 @@ clap_process_status PluginClap::process (const clap_process_t& process)
     hasProcessed = true;
 #if DISTRHO_PLUGIN_WANT_MIDI_INPUT
     numMidi = 0;
+    // Not for a plugin that keeps no notes and would take these controllers for the user's: it defines WCLAP_DPF_NO_SOUND_OFF
+#ifdef WCLAP_DPF_NO_SOUND_OFF
+    soundOff = false;
+#endif
     if (soundOff)
         for (uint8_t channel = 0; channel < 16; ++channel)
         {
@@ -787,7 +798,7 @@ clap_process_status PluginClap::process (const clap_process_t& process)
 #endif
         outEvents = nullptr;
     }
-    exchangeEvents (process.out_events, frames > 0 ? frames - 1 : 0);
+    exchangeEvents (process.out_events, frames > 0 ? frames - 1 : 0, frames > 0);
 
     requestMainThread();
     return CLAP_PROCESS_CONTINUE;
@@ -842,7 +853,7 @@ void PluginClap::readEvents (const clap_input_events_t& events, bool withNotes)
     }
 }
 
-void PluginClap::exchangeEvents (const clap_output_events_t* events, uint32_t lastFrame)
+void PluginClap::exchangeEvents (const clap_output_events_t* events, uint32_t lastFrame, bool hasRun)
 {
     const auto push = [&] (const clap_event_header_t& header)
     {
@@ -885,6 +896,18 @@ void PluginClap::exchangeEvents (const clap_output_events_t* events, uint32_t la
         if (! exporter->isParameterOutputOrTrigger (i))
             continue;
         const auto value = exporter->getParameterValue (i);
+        if ((exporter->getParameterHints (i) & kParameterIsTrigger) == kParameterIsTrigger)
+        {
+            // Goes back by itself once the plugin has seen it, as in DPF's VST2 and VST3
+            const auto def = exporter->getParameterRanges (i).def;
+            if (! hasRun || d_isEqual (value, def))
+                continue;
+            exporter->setParameterValue (i, def);
+            p.tellPage = true;
+            anyForPage = true;
+            pushValue (i, def);
+            continue;
+        }
         if (d_isEqual (value, p.lastOutput))
             continue;
         p.lastOutput = value;

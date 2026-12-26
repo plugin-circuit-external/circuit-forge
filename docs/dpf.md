@@ -214,3 +214,6 @@ Then apply one by hand to a copy and save the result as `patches/dpf-<commit>-gl
 | Build folder's path is in the binary | `__FILE__` in DPF's assertions | the kit maps it with `-ffile-prefix-map` |
 | Garbage or half pictures after the browser took the context | textures are gone | the page loads again |
 | Page log: `unsupported import wasi_snapshot_preview1.poll_oneoff` | the plugin sleeps (`sleep_for`), and our test page's host doesn't. The call returns at once | harmless in Cardinal. Check that nothing depends on the pause |
+
+A plugin that keeps no notes and would take controllers 120 and 123 for the user's, such as a recorder of controllers, defines
+`WCLAP_DPF_NO_SOUND_OFF`: then it doesn't get them after a reset.
