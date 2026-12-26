@@ -41,7 +41,11 @@ inline uint32 clapIdFor (const AudioProcessorParameter& parameter)
     if (const auto* withId = dynamic_cast<const AudioProcessorParameterWithID*> (&parameter))
         return (uint32) withId->paramID.hashCode();
 
+   #if JUCE_WEBCLAP_CLAP_JUCE_EXTENSIONS_IDS // as clap-juce-extensions, so that the automation of the plugin's own CLAP fits
+    return (uint32) String (parameter.getParameterIndex()).hashCode();
+   #else
     return (uint32) parameter.getParameterIndex();
+   #endif
 }
 
 //==============================================================================
