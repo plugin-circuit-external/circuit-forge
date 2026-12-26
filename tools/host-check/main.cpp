@@ -8,7 +8,9 @@
 // 128-sample blocks. A block that takes longer than it lasts, or that the bridge skipped, fails.
 //
 // A note effect (its feature, or a note output without any audio output) has to send notes or MIDI instead of sound, at valid times and in
-// order. It gets controllers, pitch bend and pressure, too. "held" are its notes that still sound 0.5 s after the transport has stopped.
+// order. It gets controllers, pitch bend and pressure, too. A second song
+// for it starts with a bar of count-in below beat 0, jumps from beat 4 back to exactly 0 and gets a key twice without a note off between.
+// "held" are its notes that still sound 0.5 s after the transport has stopped.
 //
 // The host's transport plays at 120 bpm, in the first run only from the second second on. CHECK_STATE is the file of a state to load
 // before, for a plugin that is silent without one (check_state in wclap/port.toml).
@@ -208,7 +210,9 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 		Events events;
 		double phase = 0;
 		constexpr int blocks = int(2 * sampleRate / blockSize), stopped = int(0.5 * sampleRate / blockSize);
-		for (int block = 0; !error && block < blocks + (noteEffect ? stopped : 0); ++block) {
+		constexpr int song = blocks + stopped, bar = int(2 * sampleRate / blockSize), songEnd = song + 3 * bar; // -4 to 4, then 0 to 4
+		static_assert(bar * blockSize == 2 * sampleRate, "the second song has to meet its beats exactly");
+		for (int block = 0; !error && block < (noteEffect ? songEnd + stopped : blocks); ++block) {
 			events.notes.clear();
 			events.midi.clear();
 			if (noteEffect && block < blocks && block % 20 == 10) {
@@ -220,16 +224,22 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 			if (block == 0 || block == noteEnd)
 				events.notes.push_back({{sizeof(clap_event_note), 0, CLAP_CORE_EVENT_SPACE_ID,
 					uint16_t(block == 0 ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0, 60, 0.8});
+			if (noteEffect)
+				for (const auto &[at, on] : {std::pair{song + 10, true}, {song + bar + 100, true}, {song + 2 * bar + 200, false}})
+					if (block == at)
+						events.notes.push_back({{sizeof(clap_event_note), 0, CLAP_CORE_EVENT_SPACE_ID,
+							uint16_t(on ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0, 60, 0.8});
 			for (uint32_t i = 0; i < blockSize; ++i, phase += 0.0576)
 				for (auto &port : inputs.data)
 					for (auto &channel : port) channel[i] = 0.25f * float(std::sin(phase));
 			// The first second without a transport, then exactly from the first beat on: what plays on it has to get it
-			const double seconds = double(block - int(std::ceil(sampleRate / blockSize))) * blockSize / sampleRate;
-			clap_event_transport transport = transportAt(std::fmax(0, seconds));
-			if (block >= blocks) transport.flags &= ~uint32_t(CLAP_TRANSPORT_IS_PLAYING);
+			double seconds = double(block - int(std::ceil(sampleRate / blockSize))) * blockSize / sampleRate;
+			if (block >= song) seconds = double(block - song < 2 * bar ? block - song - bar : block - song - 2 * bar) * blockSize / sampleRate;
+			clap_event_transport transport = transportAt(block < song ? std::fmax(0, seconds) : seconds);
+			if ((block >= blocks && block < song) || block >= songEnd) transport.flags &= ~uint32_t(CLAP_TRANSPORT_IS_PLAYING);
 			notesOut.lastTime = 0;
 			notesOut.frames = blockSize;
-			clap_process process{int64_t(block) * blockSize, blockSize, seconds < 0 ? nullptr : &transport, inputs.buffers.data(), outputs.buffers.data(),
+			clap_process process{int64_t(block) * blockSize, blockSize, block < song && seconds < 0 ? nullptr : &transport, inputs.buffers.data(), outputs.buffers.data(),
 				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, noteEffect ? &notesOut.out : &events.out};
 			const auto start = std::chrono::steady_clock::now();
 			if (plugin->process(plugin, &process) == CLAP_PROCESS_ERROR) error = "process returned an error";
@@ -257,7 +267,7 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 	plugin->deactivate(plugin);
 	if (error) return error;
 	if (saveFailed) return "state save failed while processing";
-	load = busy.count() / (noteEffect ? 2.5 : 2) * 100;
+	load = busy.count() / (noteEffect ? 9 : 2) * 100;
 	rms = samples ? std::sqrt(sum / double(samples)) : 0;
 	if (noteEffect) {
 		sent = " events=" + std::to_string(notesOut.events) + " notes=" + std::to_string(notesOut.notes) + " held=" + std::to_string(notesOut.countHeld());
