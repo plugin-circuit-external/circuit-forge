@@ -404,7 +404,8 @@ async function checkPlugin(name, browser, index) {
     if (sound.gui && drawsInWorker && process.platform === "linux" && name === "webkit" && !await glInWorker(blank))
         sound.note = "EDITOR NOT CHECKED, this WebKit has no WebGL in workers"
     else if (sound.gui) {
-        const page = await browser.newPage({viewport: VIEWPORT})
+        // dark as the test page: Firefox hands its scheme on to the editor, the others take the one set here
+        const page = await browser.newPage({viewport: VIEWPORT, colorScheme: "dark"})
         await sameScreen(page)
         if (process.env.NO_SOUND_CARD && name === "firefox") await page.addInitScript(timerAudio, worklet)
         else if (displayOnly) await page.addInitScript(soundInput)
