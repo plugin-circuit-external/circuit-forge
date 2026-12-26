@@ -53,6 +53,9 @@ of its own. Otherwise the tag counts.
 `display_only = true` is for a plugin whose editor has no controls at all, such as a spectrogram, natively too. The check then doesn't
 look for something to drag. Instead no drag may change a parameter, and the editor has to show a sound it gets.
 
+`state_only = true` is for a plugin whose editor has controls but none of a parameter, natively too, such as a step sequencer that keeps its
+pattern in the state. The drags then have to change the saved state, and loading the state has to bring the same bytes back.
+
 `check_state = "wclap/check-state.bin"` is for a plugin that is silent until the user loads something, such as a sampler without a
 sample: a state of the plugin that makes it sound. The check loads it before it listens. Without it the plugin has to be silent.
 

@@ -12,6 +12,9 @@
 // A bundle whose metadata.json says "displayOnly" (display_only in wclap/port.toml) has an editor without controls, such as a spectrogram. There
 // no drag may change a parameter, loading a state has to take back what the host has changed, and the editor has to show a sound.
 //
+// One whose metadata.json says "stateOnly" (state_only) has controls, but none of a parameter, such as a step sequencer. There the drags have
+// to change the saved state instead, no parameter, and loading the state has to bring the same bytes back.
+//
 // A note effect (its feature, or a note output without any audio output) has to send notes or MIDI instead of sound. It gets controllers, too.
 //
 // CHECK_STATE is the file of a state for a plugin that is silent without one (check_state in wclap/port.toml): silent it has to be, and to
@@ -26,7 +29,7 @@ import * as playwright from "playwright"
 
 const bundle = resolve(process.argv[2]), shots = process.argv[3]
 const forge = join(dirname(fileURLToPath(import.meta.url)), "../..")
-const metadata = join(bundle, "metadata.json"), displayOnly = existsSync(metadata) && JSON.parse(readFileSync(metadata, "utf8")).displayOnly === true
+const metadata = join(bundle, "metadata.json"), {displayOnly = false, stateOnly = false} = existsSync(metadata) ? JSON.parse(readFileSync(metadata, "utf8")) : {}
 if (shots) mkdirSync(shots, {recursive: true})
 
 const TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm",
@@ -47,12 +50,15 @@ const worklet = readFileSync(join(forge, "test-host/clap-host-worklet.js"), "utf
 
 // Runs the test host's processor outside an audio context: 2 s with a note and a sine input, as fast as it goes
 const render = async ({worklet, index, state}) => {
-    let Processor, error = null, info = null, threads = 0, events = 0
+    let Processor, error = null, info = null, threads = 0, events = 0, notes = 0
     class Base {
         port = {postMessage: m => {
             if (m.type === "error") error = m.message
             if (m.type === "loaded") info = m
-            if (m.type === "notesOut") events += m.events.length
+            if (m.type === "notesOut") {
+                events += m.events.length
+                notes += m.events.filter(e => e.on).length
+            }
             if (m.type === "log" && m.line.startsWith("refused to start a thread")) threads++
         }}
     }
@@ -77,7 +83,7 @@ const render = async ({worklet, index, state}) => {
         for (const channel of output[0]) for (const x of channel) {if (Number.isFinite(x)) sum += x * x; else bad++}
     }
     return {error, bad, threads, id: info.descriptor.id, gui: info.hasGui, params: info.params.length,
-        effect: info.audioOutputs.length > 0 && !info.noteEffect, events: info.noteEffect ? events : null, db: 10 * Math.log10(sum / (blocks * 256) + 1e-20),
+        effect: info.audioOutputs.length > 0 && !info.noteEffect, events: info.noteEffect ? events : null, notes, db: 10 * Math.log10(sum / (blocks * 256) + 1e-20),
         cpu: (performance.now() - began) / 20}
 }
 
@@ -205,7 +211,28 @@ async function dragAt(page, box, grid, row, column) {
 }
 
 // The parameters' values without those that the plugin puts out: a meter changes by itself, with or without a drag
-const inputs = page => page.evaluate(() => [...document.querySelectorAll("#params .param:not(.output)")].map(p => p.textContent.replace(/\n/g, " ")).join("\n"))
+const parameters = page => page.evaluate(() => [...document.querySelectorAll("#params .param:not(.output)")].map(p => p.textContent.replace(/\n/g, " ")).join("\n"))
+
+// The state in lines of 16 bytes, without touching the one that the test host keeps for "Load state"
+const stateLines = page => page.evaluate(() => new Promise((done, failed) => {
+    const kept = storedState
+    const receive = ({data}) => {
+        if (data.type !== "state") return
+        node.port.removeEventListener("message", receive)
+        // the test host's own listener may come after this one
+        setTimeout(() => {
+            if (kept) storedState = kept
+            if (!data.bytes) return failed(new Error("saving the state failed"))
+            const hex = [...new Uint8Array(data.bytes)].map(byte => byte.toString(16).padStart(2, "0")).join("")
+            done(hex.match(/.{1,32}/g)?.join("\n") ?? "")
+        })
+    }
+    node.port.addEventListener("message", receive)
+    node.port.postMessage({type: "saveState"})
+}))
+
+// What the editor's controls change
+const inputs = stateOnly ? stateLines : parameters
 
 async function dragSomething(page) {
     const values = () => inputs(page)
@@ -224,12 +251,17 @@ async function dragSomething(page) {
 // for that and crash. Returns what went wrong, and the grid that dragged something.
 async function dragAndRestore(page) {
     const values = () => inputs(page)
-    const info = page.locator("#stateInfo"), before = await values()
+    const info = page.locator("#stateInfo"), before = await values(), untouched = await parameters(page)
+    if (stateOnly) {
+        await page.waitForTimeout(1000)
+        if (await values() !== before) return {grid: null, problem: "the saved state changes by itself, so nothing can tell whether a drag changes it"}
+    }
     await page.locator("#saveState").click()
     await page.waitForFunction(() => /^save/.test(document.getElementById("stateInfo").textContent), null, {timeout: 20000})
     const saved = /^saved [1-9]/.test(await info.innerText())
     const grid = await dragSomething(page)
-    if (!grid) return {grid, problem: "dragging in the editor changed no parameter"}
+    if (!grid) return {grid, problem: `dragging in the editor changed ${stateOnly ? "nothing in the state" : "no parameter"}`}
+    if (stateOnly && await parameters(page) !== untouched) return {grid, problem: "metadata.json says stateOnly, but dragging in the editor changes a parameter"}
     if (!saved) return {grid, problem: "saving the state failed"}
     await page.locator("#loadState").click()
     for (let i = 0; i < 20; i++) {
@@ -237,7 +269,7 @@ async function dragAndRestore(page) {
         if (await values() === before) break
     }
     await page.waitForTimeout(1000) // for the editor to fail
-    return {grid, problem: await values() === before ? null : "loading the saved state with the editor open didn't bring the parameters back"}
+    return {grid, problem: await values() === before ? null : `loading the saved state with the editor open didn't bring ${stateOnly ? "it" : "the parameters"} back`}
 }
 
 // Gives the plugin a sine as input after window.testSound(true), until window.testSound(false)
@@ -327,7 +359,8 @@ async function dragMap(browser, index, density, grid, points, giveUp, longest = 
             now = await values()
         }
         if (String(now) !== String(before)) reactions.push(Date.now() - began)
-        const changed = now.flatMap((text, i) => text === before[i] ? [] : [i])
+        let changed = now.flatMap((text, i) => text === before[i] ? [] : [i])
+        if (stateOnly) changed = changed.slice(0, 1) // a longer or shorter part moves everything after it
         if (changed.length) map.set(`${row},${column}`, changed)
         before = now
         await page.keyboard.press("Escape")
@@ -414,7 +447,9 @@ async function checkPlugin(name, browser, index) {
     if (checkState) {
         const without = await blank.evaluate(render, {worklet, index})
         if (without.error || without.bad) failures.push(`without the check_state: ${without.error || "output isn't finite"}`)
-        else if (sound.events === null ? !(without.db < -100) : without.events > 0) failures.push("wclap/port.toml has a check_state, but the plugin makes sound or sends notes without it")
+        // A note effect may pass on what it gets, all the controllers and the one note
+        else if (sound.events === null ? !(without.db < -100) : without.notes > 1) failures.push("wclap/port.toml has a check_state, but the plugin makes sound or notes of its own without it")
+        else if (sound.events !== null && sound.notes <= without.notes) failures.push("the check_state makes the plugin send no more notes than without it")
     }
     if (sound.bad) failures.push("output isn't finite")
     if (sound.effect && sound.db < -100) failures.push("silent")
@@ -456,10 +491,10 @@ async function checkPlugin(name, browser, index) {
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
         if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
         await page.close()
-        if (sound.params && !displayOnly && name === "chromium" && !process.env.BROWSERS) {
+        if ((sound.params || stateOnly) && !displayOnly && name === "chromium" && !process.env.BROWSERS) {
             const {same, of} = sound.density = await sameAtDensity2(browser, index, grid || GRIDS[0])
-            if (!of) failures.push("the drags at pixel density 1 and 2 changed no parameter")
-            else if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same parameters`)
+            if (!of) failures.push(`the drags at pixel density 1 and 2 changed ${stateOnly ? "nothing in the state" : "no parameter"}`)
+            else if (same < of / 2) failures.push(`at pixel density 2 only ${same} of ${of} drags hit the same ${stateOnly ? "part of the state" : "parameters"}`)
         }
     }
     await blank.close()
