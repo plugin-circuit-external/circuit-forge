@@ -1807,8 +1807,8 @@ upstream = "https://github.com/andremichelle/open-webclap"
 license = "CC0-1.0"
 framework = "other"
 type = "note-effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 note = "ports/hive at 006dc71da2; a repository of its own, not a fork"
 
 [[plugin]]
@@ -1817,8 +1817,8 @@ upstream = "https://github.com/andremichelle/open-webclap"
 license = "MIT"
 framework = "other"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 note = "ports/pearls at 006dc71da2; a repository of its own, not a fork"
 
 [[plugin]]
