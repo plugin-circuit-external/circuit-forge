@@ -340,7 +340,7 @@ def main():
     components.sort(key=lambda component: component["name"].lower())
 
     upstream = config.get("upstream")  # none: your own plugin, not a port
-    if upstream and (not git(port, "cat-file", "-t", upstream["commit"]) or subprocess.run(
+    if upstream and not upstream.get("copied") and (not git(port, "cat-file", "-t", upstream["commit"]) or subprocess.run(
             ["git", "-C", str(port), "merge-base", "--is-ancestor", upstream["commit"], "HEAD"]).returncode):
         fail(f"{name}: upstream.commit {upstream['commit']} isn't in the port's history")
     version = sys.argv[4] if len(sys.argv) > 4 else config.get("version")

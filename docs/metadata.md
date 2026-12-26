@@ -44,6 +44,9 @@ paths = ["libs/lua"]
 notice = ["libs/lua/src/lua.h:420-441"]    # a file, lines of it, or kit:licenses/fonts/OFL-1.1.txt
 ```
 
+`copied = true` in `[upstream]` is for a port that is not a fork, because only a part of the original's repository was copied into a new one.
+The commit then doesn't have to be in the history. Such a port also needs a `version`.
+
 `version = "1.0.0"` before the first `[…]` is for a port of a commit that is newer than the original's last tag and declares a version
 of its own. Otherwise the tag counts.
 
