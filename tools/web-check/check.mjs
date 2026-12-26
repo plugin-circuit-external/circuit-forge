@@ -405,7 +405,11 @@ async function checkPlugin(name, browser, index) {
     await blank.goto(`${origin}/blank`)
     const sound = await blank.evaluate(render, {worklet, index, state: checkState})
     if (sound.error) return {failures: [sound.error]}
-    if (checkState && !((await blank.evaluate(render, {worklet, index})).db < -100)) failures.push("wclap/port.toml has a check_state, but the plugin makes sound without it")
+    if (checkState) {
+        const without = await blank.evaluate(render, {worklet, index})
+        if (without.error || without.bad) failures.push(`without the check_state: ${without.error || "output isn't finite"}`)
+        else if (!(without.db < -100)) failures.push("wclap/port.toml has a check_state, but the plugin makes sound without it")
+    }
     if (sound.bad) failures.push("output isn't finite")
     if (sound.effect && sound.db < -100) failures.push("silent")
     if (!sound.gui && existsSync(join(bundle, "ui"))) failures.push("has a ui/ folder, but the module offers no editor")
