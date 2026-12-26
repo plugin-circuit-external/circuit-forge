@@ -1767,8 +1767,8 @@ upstream = "https://github.com/charCulbert/mno"
 license = "MIT"
 framework = "clap-first"
 type = "instrument"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 release = "v1.1.0"
 
 [[plugin]]
@@ -1777,8 +1777,8 @@ upstream = "https://github.com/charCulbert/slide"
 license = "MIT"
 framework = "clap-first"
 type = "effect"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 release = "v0.2.0"
 
 [[plugin]]
@@ -1787,8 +1787,8 @@ upstream = "https://github.com/charCulbert/Tapa"
 license = "MIT"
 framework = "clap-first"
 type = "instrument"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 release = "v0.2.0"
 
 [[plugin]]
