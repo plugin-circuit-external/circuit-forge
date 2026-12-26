@@ -555,9 +555,8 @@ class ClapHost extends AudioWorkletProcessor {
     // ---------------------------------------------------------------------------------------------------------
     // Events
 
-    writeEvents() {
+    writeEvents(events = this.events.splice(0, MAX_EVENTS)) {
         const v = this.view
-        const events = this.events.splice(0, MAX_EVENTS)
         events.forEach((e, i) => {
             const p = this.eventSlots + i * EVENT_SLOT
             new Uint8Array(this.memory.buffer, p, EVENT_SLOT).fill(0)
@@ -633,7 +632,10 @@ class ClapHost extends AudioWorkletProcessor {
         if (!this.ready) return
         if (this.flushRequested && this.params) {
             this.flushRequested = false
-            this.writeEvents()
+            // Only parameters: a plugin ignores notes in a flush, so they wait for the next block
+            const isParam = e => e.type === EVENT.PARAM_VALUE, values = this.events.filter(isParam).slice(0, MAX_EVENTS)
+            this.events = this.events.filter(e => !values.includes(e))
+            this.writeEvents(values)
             this.fn(this.params + 20)(this.plugin, this.inEvents, this.outEvents)
             this.eventCount = 0
         }
