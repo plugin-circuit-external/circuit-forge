@@ -9,6 +9,9 @@ bundle=$(cd "$1" && pwd) || exit 2
 out=$forge/build/checks/$(basename "$bundle" .wclap)
 rm -rf "$out" && mkdir -p "$out"
 failed=0
+# port-metadata.sh puts it there: the state of a plugin that is silent without one
+state=$forge/build/metadata/$(basename "$bundle" .wclap)/check-state
+if [ -f "$state" ]; then export CHECK_STATE=$state; else unset CHECK_STATE; fi
 for bin in "$forge"/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$bin:$PATH; done # the pinned Node, not the system's
 
 # native <label> <bridge>: builds host-check against a bridge once, runs it with a home folder of its own

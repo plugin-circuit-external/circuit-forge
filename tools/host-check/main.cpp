@@ -6,6 +6,9 @@
 // host-check --realtime <bundle.wclap>: for every plugin, 1.5 s each of the main thread formatting parameter texts,
 // loading states and doing an editor's usual reads, while a paced audio thread with real-time priority plays notes in
 // 128-sample blocks. A block that takes longer than it lasts, or that the bridge skipped, fails.
+//
+// The host's transport plays at 120 bpm, in the first run only from the second second on. CHECK_STATE is the file of a state to load
+// before, for a plugin that is silent without one (check_state in wclap/port.toml).
 #include "wclap-bridge.h"
 
 #include <clap/clap.h>
@@ -17,6 +20,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <thread>
 #include <vector>
@@ -75,6 +80,32 @@ bool loadState(const clap_plugin *plugin, const clap_plugin_state *state, const 
 	return state->load(plugin, &stream);
 }
 
+// The state that CHECK_STATE names, if it does. Returns what went wrong
+const char *loadCheckState(const clap_plugin *plugin, const clap_plugin_state *state) {
+	const char *path = std::getenv("CHECK_STATE");
+	if (!path || !*path) return nullptr;
+	std::ifstream file(path, std::ios::binary);
+	const std::string data{std::istreambuf_iterator<char>(file), {}};
+	if (data.empty()) return "can't read CHECK_STATE";
+	return state && loadState(plugin, state, data) ? nullptr : "the state of check_state doesn't load";
+}
+
+// Playing in 4/4 at 120 bpm
+clap_event_transport transportAt(double seconds) {
+	clap_event_transport t{};
+	const double beats = seconds * 2, bar = std::floor(beats / 4);
+	t.header = {sizeof(t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0};
+	t.flags = CLAP_TRANSPORT_HAS_TEMPO | CLAP_TRANSPORT_HAS_BEATS_TIMELINE | CLAP_TRANSPORT_HAS_SECONDS_TIMELINE
+		| CLAP_TRANSPORT_HAS_TIME_SIGNATURE | CLAP_TRANSPORT_IS_PLAYING;
+	t.song_pos_beats = clap_beattime(std::llround(beats * CLAP_BEATTIME_FACTOR));
+	t.song_pos_seconds = clap_sectime(std::llround(seconds * CLAP_SECTIME_FACTOR));
+	t.tempo = 120;
+	t.bar_start = clap_beattime(std::llround(bar * 4 * CLAP_BEATTIME_FACTOR));
+	t.bar_number = int32_t(bar);
+	t.tsig_num = t.tsig_denom = 4;
+	return t;
+}
+
 struct Ports {
 	std::vector<std::vector<std::vector<float>>> data;
 	std::vector<std::vector<float *>> pointers;
@@ -102,6 +133,7 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 	auto *ports = static_cast<const clap_plugin_audio_ports *>(ext(CLAP_EXT_AUDIO_PORTS));
 	paramCount = params ? params->count(plugin) : 0;
 	Ports inputs(plugin, ports, true), outputs(plugin, ports, false);
+	if (const char *problem = loadCheckState(plugin, state)) return problem;
 	if (!plugin->activate(plugin, sampleRate, 1, blockSize)) return "activate failed";
 
 	std::atomic<bool> done{false};
@@ -122,7 +154,9 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 			for (uint32_t i = 0; i < blockSize; ++i, phase += 0.0576)
 				for (auto &port : inputs.data)
 					for (auto &channel : port) channel[i] = 0.25f * float(std::sin(phase));
-			clap_process process{int64_t(block) * blockSize, blockSize, nullptr, inputs.buffers.data(), outputs.buffers.data(),
+			const double seconds = double(block) * blockSize / sampleRate - 1; // the first second without a transport
+			const clap_event_transport transport = transportAt(std::fmax(0, seconds));
+			clap_process process{int64_t(block) * blockSize, blockSize, seconds < 0 ? nullptr : &transport, inputs.buffers.data(), outputs.buffers.data(),
 				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, &events.out};
 			const auto start = std::chrono::steady_clock::now();
 			if (plugin->process(plugin, &process) == CLAP_PROCESS_ERROR) error = "process returned an error";
@@ -243,6 +277,7 @@ const char *checkRealtime(const clap_plugin *plugin, const char *scenario, Realt
 	for (uint32_t i = 0; params && i < params->count(plugin); ++i)
 		if (clap_param_info info{}; params->get_info(plugin, i, &info)) infos.push_back(info);
 	Ports inputs(plugin, ports, true), outputs(plugin, ports, false);
+	if (const char *problem = loadCheckState(plugin, state)) return problem;
 	if (!plugin->activate(plugin, sampleRate, 1, blockSize)) return "activate failed";
 
 	std::atomic<bool> running{true};
@@ -267,7 +302,8 @@ const char *checkRealtime(const clap_plugin *plugin, const char *scenario, Realt
 				events.notes.push_back({{sizeof(clap_event_note), 0, CLAP_CORE_EVENT_SPACE_ID,
 					uint16_t(at == 0 ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0,
 					int16_t(45 + block / notePeriod % 12), 0.8});
-			clap_process process{block * frames, frames, nullptr, inputs.buffers.data(), outputs.buffers.data(),
+			const clap_event_transport transport = transportAt(double(block * frames) / sampleRate);
+			clap_process process{block * frames, frames, &transport, inputs.buffers.data(), outputs.buffers.data(),
 				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, &events.out};
 			const double cpuStart = threadCpuMs(), queuedStart = threadQueuedMs();
 			const auto start = clock::now();

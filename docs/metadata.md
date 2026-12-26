@@ -50,6 +50,9 @@ of its own. Otherwise the tag counts.
 `display_only = true` is for a plugin whose editor has no controls at all, such as a spectrogram, natively too. The check then doesn't
 look for something to drag. Instead no drag may change a parameter, and the editor has to show a sound it gets.
 
+`check_state = "wclap/check-state.bin"` is for a plugin that is silent until the user loads something, such as a sampler without a
+sample: a state of the plugin that makes it sound. The check loads it before it listens. Without it the plugin has to be silent.
+
 A port with several bundles has a `[bundle.<name>]` for each, with what differs there: usually `title` and `description`.
 
 `notice` of a source file without lines takes its first comment. Without `notice`, the entry only corrects the name, licence

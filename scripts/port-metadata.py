@@ -355,6 +355,11 @@ def main():
         if git(folder, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty"):
             print(f"port-metadata: note: {folder.name} has uncommitted changes, so the commit in metadata.json isn't what was built", file=sys.stderr)
 
+    check_state = FORGE / f"build/metadata/{name}/check-state"  # for check-port.sh
+    check_state.unlink(missing_ok=True)
+    if "check_state" in config:
+        shutil.copyfile(port / config["check_state"], check_state)
+
     for file in licence_files(port):
         shutil.copyfile(file, bundle / file.name)
     licences = sorted(file.name for file in bundle.iterdir() if file.is_file() and LICENCE_FILE.search(file.name) and file.name != "THIRD-PARTY.txt")

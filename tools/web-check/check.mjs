@@ -12,6 +12,9 @@
 // A bundle whose metadata.json says "displayOnly" (display_only in wclap/port.toml) has an editor without controls, such as a spectrogram. There
 // no drag may change a parameter, loading a state has to take back what the host has changed, and the editor has to show a sound.
 //
+// CHECK_STATE is the file of a state for a plugin that is silent without one (check_state in wclap/port.toml): silent it has to be, and to
+// make sound with it.
+//
 // Not covered: meters that stand still, menus.
 import {existsSync, mkdirSync, readFileSync} from "fs"
 import {createServer} from "http"
@@ -37,10 +40,11 @@ const server = createServer((request, response) => {
 })
 await new Promise(ready => server.listen(0, "127.0.0.1", ready))
 const origin = `http://127.0.0.1:${server.address().port}`
+const checkState = process.env.CHECK_STATE ? [...readFileSync(process.env.CHECK_STATE)] : null
 const worklet = readFileSync(join(forge, "test-host/clap-host-worklet.js"), "utf8")
 
 // Runs the test host's processor outside an audio context: 2 s with a note and a sine input, as fast as it goes
-const render = async ({worklet, index}) => {
+const render = async ({worklet, index, state}) => {
     let Processor, error = null, info = null, threads = 0
     class Base {
         port = {postMessage: m => {
@@ -55,6 +59,7 @@ const render = async ({worklet, index}) => {
     const bytes = await (await fetch("/bundle/module.wasm")).arrayBuffer()
     try {await host.handle({type: "load", bytes, pluginIndex: index})} catch (e) {error = String(e)}
     if (!host.ready) return {error: error || "didn't load"}
+    if (state) await host.handle({type: "loadState", bytes: new Uint8Array(state).buffer})
     let sum = 0, bad = 0, phase = 0
     const blocks = 750, began = performance.now()
     for (let block = 0; block < blocks && !error; block++) {
@@ -396,8 +401,9 @@ async function comparePictures() {
 async function checkPlugin(name, browser, index) {
     const failures = [], blank = await browser.newPage()
     await blank.goto(`${origin}/blank`)
-    const sound = await blank.evaluate(render, {worklet, index})
+    const sound = await blank.evaluate(render, {worklet, index, state: checkState})
     if (sound.error) return {failures: [sound.error]}
+    if (checkState && !((await blank.evaluate(render, {worklet, index})).db < -100)) failures.push("wclap/port.toml has a check_state, but the plugin makes sound without it")
     if (sound.bad) failures.push("output isn't finite")
     if (sound.effect && sound.db < -100) failures.push("silent")
     if (!sound.gui && existsSync(join(bundle, "ui"))) failures.push("has a ui/ folder, but the module offers no editor")
