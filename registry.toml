@@ -116,13 +116,13 @@ license = "GPL-3.0"
 framework = "dpf"
 type = "effect"
 wave = "gl"
-status = "candidate"
+status = "blocked"
 stars = 774
 release = "1.3.1"
 commit = "ea93d78a2b"
 kloc = 50.8
 risks = ["x86-simd", "opengl"]
-note = "editor on DPF's OpenGL window; Faust"
+note = "left out by the user on 2026-12-26; editor on DPF's OpenGL window; Faust"
 
 [[plugin]]
 name = "ZamAudio plugins"
@@ -698,13 +698,13 @@ license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
 wave = "2"
-status = "candidate"
+status = "blocked"
 stars = 7053
 release = "v1.22"
 commit = "0b8c03b368"
 kloc = 3.7
 risks = ["threads"]
-note = "RNNoise weights"
+note = "left out by the user on 2026-12-26; RNNoise weights"
 
 [[plugin]]
 name = "CHOW Tape Model"
@@ -783,14 +783,14 @@ name = "Stochas"
 upstream = "https://github.com/surge-synthesizer/stochas"
 license = "GPL-3.0"
 framework = "juce-cmake"
-type = "midi"
+type = "note-effect"
 wave = "2"
 status = "candidate"
 stars = 570
 release = "v1.4.0"
 commit = "bd4e22cd9a"
 kloc = 18.6
-note = "MIDI sequencer: check needs a MIDI-out test"
+note = "MIDI sequencer"
 
 [[plugin]]
 name = "ADLplug"
@@ -1860,3 +1860,210 @@ type = "effect"
 wave = "done"
 status = "passed"
 release = "0.1.2"
+
+# MIDI effects, chosen with the user on 2026-12-26. Not Arpligner: its licence has the Commons Clause.
+
+[[plugin]]
+name = "LibreArp"
+upstream = "https://github.com/LibreArp/LibreArp"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 42
+release = "2.5"
+commit = "9d273303f2"
+note = "arpeggiator with drawn patterns"
+
+[[plugin]]
+name = "GenerativeMIDI"
+upstream = "https://github.com/joshband/GenerativeMIDI"
+license = "MIT"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 16
+release = "v1.0.0"
+commit = "1a8c353e6d"
+note = "note generator"
+
+[[plugin]]
+name = "SeqVerse"
+upstream = "https://github.com/travisdk/seqverse"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 3
+release = "v1.1.0"
+commit = "42df73c2d8"
+note = "note generator; records MIDI files"
+
+[[plugin]]
+name = "Progrezzor"
+upstream = "https://github.com/travisdk/Progrezzor"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 6
+release = "v1.1.0"
+commit = "60e738e4aa"
+note = "chord progressions; drags MIDI files into the host"
+
+[[plugin]]
+name = "Guitar Strum Sequencer"
+upstream = "https://github.com/allenloves/GuitarStrumSequencer"
+license = "MIT"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 11
+release = "v1.1.1"
+commit = "442a4e31a3"
+note = "strums held chords"
+
+[[plugin]]
+name = "Midi Transposer"
+upstream = "https://github.com/stfufane/Midi-Transposer"
+license = "MIT"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 28
+commit = "a6f56c0b5c"
+note = "a chord per bass note"
+
+[[plugin]]
+name = "Griddy"
+upstream = "https://github.com/danielraffel/Griddy-MIDI-Effect-Plugin"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 9
+release = "v1.0.39"
+commit = "310ac1f949"
+note = "drum patterns after Mutable Instruments' Grids; read LICENSES.md"
+
+[[plugin]]
+name = "XenSequencer"
+upstream = "https://github.com/a-n-t-h-o-n-y/XenSequencer"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 15
+release = "v0.3.0"
+commit = "266c9d5ccc"
+note = "microtonal step sequencer"
+
+[[plugin]]
+name = "SolidFuel Arp"
+upstream = "https://github.com/SolidFuel/Arp"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 18
+release = "v0.3.0"
+commit = "7ab516f327"
+note = "random arpeggiator that repeats itself"
+
+[[plugin]]
+name = "MidiStrummer"
+upstream = "https://github.com/MrMatch246/MidiStrummer"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 4
+release = "1.2.0"
+commit = "6975ce8769"
+note = "strums chords"
+
+[[plugin]]
+name = "Ostinato"
+upstream = "https://github.com/jacobweber/ostinato"
+license = "GPL-3.0"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 3
+release = "v0.0.13"
+commit = "569cfd54fe"
+note = "arpeggiator"
+
+[[plugin]]
+name = "Super Virtual Keyboard"
+upstream = "https://github.com/vsicurella/SuperVirtualKeyboard"
+license = "Unlicense"
+framework = "juce-cmake"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 49
+release = "v0.4.1-alpha"
+commit = "3653ff7a7e"
+note = "microtonal keyboard that sends notes"
+
+[[plugin]]
+name = "Rosette"
+upstream = "https://github.com/maddievision/rosette"
+license = "GPL-3.0"
+framework = "juce-projucer"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 2
+commit = "dc69bfb862"
+note = "tracker; mirror of codeberg.org/roses/rosette"
+
+[[plugin]]
+name = "MIDI-Transformer"
+upstream = "https://github.com/austensatterlee/MIDI-Transformer"
+license = "MIT"
+framework = "juce-projucer"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 20
+commit = "8720353799"
+note = "bends controllers along a curve"
+
+[[plugin]]
+name = "Midi Curves"
+upstream = "https://github.com/ScherbakovAl/vst_midi_curves"
+license = "MIT"
+framework = "nih-plug"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 7
+release = "v0.2.0"
+commit = "24789f4872"
+note = "velocity curves; egui editor, new for the kit"
+
+[[plugin]]
+name = "MIDI-o-matic"
+upstream = "https://github.com/SpotlightKid/midiomatic"
+license = "MIT"
+framework = "dpf"
+type = "note-effect"
+wave = "2"
+status = "candidate"
+stars = 30
+release = "v0.2.1"
+commit = "574b5492c3"
+note = "six small plugins without editors"
