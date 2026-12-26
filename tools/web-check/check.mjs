@@ -12,6 +12,8 @@
 // A bundle whose metadata.json says "displayOnly" (display_only in wclap/port.toml) has an editor without controls, such as a spectrogram. There
 // no drag may change a parameter, loading a state has to take back what the host has changed, and the editor has to show a sound.
 //
+// A note effect (its feature, or a note output without any audio output) has to send notes or MIDI instead of sound. It gets controllers, too.
+//
 // CHECK_STATE is the file of a state for a plugin that is silent without one (check_state in wclap/port.toml): silent it has to be, and to
 // make sound with it.
 //
@@ -45,11 +47,12 @@ const worklet = readFileSync(join(forge, "test-host/clap-host-worklet.js"), "utf
 
 // Runs the test host's processor outside an audio context: 2 s with a note and a sine input, as fast as it goes
 const render = async ({worklet, index, state}) => {
-    let Processor, error = null, info = null, threads = 0
+    let Processor, error = null, info = null, threads = 0, events = 0
     class Base {
         port = {postMessage: m => {
             if (m.type === "error") error = m.message
             if (m.type === "loaded") info = m
+            if (m.type === "notesOut") events += m.events.length
             if (m.type === "log" && m.line.startsWith("refused to start a thread")) threads++
         }}
     }
@@ -60,18 +63,21 @@ const render = async ({worklet, index, state}) => {
     try {await host.handle({type: "load", bytes, pluginIndex: index})} catch (e) {error = String(e)}
     if (!host.ready) return {error: error || "didn't load"}
     if (state) await host.handle({type: "loadState", bytes: new Uint8Array(state).buffer})
+    if (info.noteEffect) await host.handle({type: "playSine", value: false})
     let sum = 0, bad = 0, phase = 0
     const blocks = 750, began = performance.now()
     for (let block = 0; block < blocks && !error; block++) {
         if (block === 375) await host.handle({type: "transport", tempo: 120}) // the first second without, some plugins forget that
-        if (block === 0 || block === 500) await host.handle({type: "note", on: block === 0, key: 60, velocity: 0.8})
+        if (block === 0 || block === (info.noteEffect ? 650 : 500)) await host.handle({type: "note", on: block === 0, key: 60, velocity: 0.8})
+        if (info.noteEffect && block % 40 === 20)
+            for (const data of [[0xb0, 1, block % 128], [0xb0, 74, block % 128], [0xe0, 0, block % 128], [0xd0, block % 128, 0]]) await host.handle({type: "midi", data})
         const input = new Float32Array(128).map(() => 0.25 * Math.sin(phase += 0.0576))
         const output = [[new Float32Array(128), new Float32Array(128)]]
         host.process([[input, input]], output)
         for (const channel of output[0]) for (const x of channel) {if (Number.isFinite(x)) sum += x * x; else bad++}
     }
     return {error, bad, threads, id: info.descriptor.id, gui: info.hasGui, params: info.params.length,
-        effect: info.audioOutputs.length > 0, db: 10 * Math.log10(sum / (blocks * 256) + 1e-20),
+        effect: info.audioOutputs.length > 0 && !info.noteEffect, events: info.noteEffect ? events : null, db: 10 * Math.log10(sum / (blocks * 256) + 1e-20),
         cpu: (performance.now() - began) / 20}
 }
 
@@ -408,10 +414,11 @@ async function checkPlugin(name, browser, index) {
     if (checkState) {
         const without = await blank.evaluate(render, {worklet, index})
         if (without.error || without.bad) failures.push(`without the check_state: ${without.error || "output isn't finite"}`)
-        else if (!(without.db < -100)) failures.push("wclap/port.toml has a check_state, but the plugin makes sound without it")
+        else if (sound.events === null ? !(without.db < -100) : without.events > 0) failures.push("wclap/port.toml has a check_state, but the plugin makes sound or sends notes without it")
     }
     if (sound.bad) failures.push("output isn't finite")
     if (sound.effect && sound.db < -100) failures.push("silent")
+    if (sound.events === 0) failures.push("sends no notes or MIDI")
     if (!sound.gui && existsSync(join(bundle, "ui"))) failures.push("has a ui/ folder, but the module offers no editor")
     if (sound.gui && drawsInWorker && process.platform === "linux" && name === "webkit" && !await glInWorker(blank))
         sound.note = "EDITOR NOT CHECKED, this WebKit has no WebGL in workers"
@@ -474,7 +481,7 @@ await Promise.all(names.map(async name => {
         failed ||= result.failures.length > 0
         threads += result.threads || 0
         console.log(`${result.failures.length ? "FAIL" : "ok  "} ${name.padEnd(8)} ${result.id || `plugin ${index}`}`
-            + (result.id ? ` rms=${result.db.toFixed(2)} dB cpu=${result.cpu.toFixed(1)}%` : "")
+            + (result.id ? `${result.events === null ? ` rms=${result.db.toFixed(2)} dB` : ` events=${result.events}`} cpu=${result.cpu.toFixed(1)}%` : "")
             + (result.density ? ` density 2: ${result.density.same}/${result.density.of} drags alike${result.density.again ? `, ${result.density.again} repeated` : ""}` : "")
             + (result.note ? ` (${result.note})` : "")
             + (result.failures.length ? `: ${[...new Set(result.failures)].slice(0, 4).join("; ")}` : ""))

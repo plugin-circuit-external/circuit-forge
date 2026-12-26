@@ -7,6 +7,9 @@
 // loading states and doing an editor's usual reads, while a paced audio thread with real-time priority plays notes in
 // 128-sample blocks. A block that takes longer than it lasts, or that the bridge skipped, fails.
 //
+// A note effect (its feature, or a note output without any audio output) has to send notes or MIDI instead of sound, at valid times and in
+// order. It gets controllers, pitch bend and pressure, too. "held" are its notes that still sound 0.5 s after the transport has stopped.
+//
 // The host's transport plays at 120 bpm, in the first run only from the second second on. CHECK_STATE is the file of a state to load
 // before, for a plugin that is silent without one (check_state in wclap/port.toml).
 #include "wclap-bridge.h"
@@ -15,6 +18,7 @@
 
 #include <sys/resource.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -53,11 +57,66 @@ const clap_host host{CLAP_VERSION_INIT, nullptr, "host-check", "", "", "1.0", ho
 
 struct Events {
 	std::vector<clap_event_note> notes;
-	clap_input_events in{this, [](const clap_input_events *e) { return uint32_t(self(e)->notes.size()); },
-		[](const clap_input_events *e, uint32_t i) -> const clap_event_header * { return &self(e)->notes[i].header; }};
+	std::vector<clap_event_midi> midi; // after the notes, all at the block's start
+	clap_input_events in{this, [](const clap_input_events *e) { return uint32_t(self(e)->notes.size() + self(e)->midi.size()); },
+		[](const clap_input_events *e, uint32_t i) -> const clap_event_header * {
+			auto &events = *self(e);
+			return i < events.notes.size() ? &events.notes[i].header : &events.midi[i - events.notes.size()].header;
+		}};
 	clap_output_events out{nullptr, [](const clap_output_events *, const clap_event_header *) { return true; }};
 	static Events *self(const clap_input_events *e) { return static_cast<Events *>(e->ctx); }
 };
+
+// What a note effect sends
+struct NotesOut {
+	uint32_t events = 0, notes = 0, lastTime = 0, frames = 0;
+	bool held[16][128]{};
+	const char *error = nullptr;
+	clap_output_events out{this, [](const clap_output_events *o, const clap_event_header *header) {
+		static_cast<NotesOut *>(o->ctx)->add(*header);
+		return true;
+	}};
+
+	void add(const clap_event_header &header) {
+		if (header.space_id != CLAP_CORE_EVENT_SPACE_ID) return;
+		const bool isMidi = header.type == CLAP_EVENT_MIDI, isNote = header.type == CLAP_EVENT_NOTE_ON || header.type == CLAP_EVENT_NOTE_OFF;
+		if (!isMidi && !isNote) return;
+		++events;
+		if (header.time >= frames) error = "sends an event after the block's end";
+		if (header.time < lastTime) error = "sends events that aren't in order";
+		lastTime = header.time;
+		if (isNote) {
+			auto &note = reinterpret_cast<const clap_event_note &>(header);
+			set(note.channel, note.key, header.type == CLAP_EVENT_NOTE_ON);
+		} else {
+			auto &data = reinterpret_cast<const clap_event_midi &>(header).data;
+			const int kind = data[0] & 0xf0, channel = data[0] & 15;
+			if (data[0] < 0x80 || data[1] > 127 || data[2] > 127) error = "sends invalid MIDI";
+			else if (kind == 0x90 || kind == 0x80) set(channel, data[1], kind == 0x90 && data[2] > 0);
+			else if (kind == 0xb0 && (data[1] == 120 || data[1] == 123)) std::memset(held[channel], 0, sizeof(held[channel]));
+		}
+	}
+	void set(int channel, int key, bool on) {
+		if (on && (channel < 0 || channel > 15 || key < 0 || key > 127)) return void(error = "sends a note without a valid channel and key");
+		notes += on;
+		for (int c = 0; c < 16; ++c) // -1 means all of them, only for a note off
+			for (int k = 0; k < 128; ++k)
+				if ((channel < 0 || c == channel) && (key < 0 || k == key)) held[c][k] = on;
+	}
+	int countHeld() const {
+		int count = 0;
+		for (auto &channel : held) for (bool key : channel) count += key;
+		return count;
+	}
+};
+
+bool isNoteEffect(const clap_plugin *plugin) {
+	for (const char *const *feature = plugin->desc->features; feature && *feature; ++feature)
+		if (!std::strcmp(*feature, CLAP_PLUGIN_FEATURE_NOTE_EFFECT)) return true;
+	auto *notes = static_cast<const clap_plugin_note_ports *>(plugin->get_extension(plugin, CLAP_EXT_NOTE_PORTS));
+	auto *audio = static_cast<const clap_plugin_audio_ports *>(plugin->get_extension(plugin, CLAP_EXT_AUDIO_PORTS));
+	return notes && notes->count(plugin, false) > 0 && !(audio && audio->count(plugin, false) > 0);
+}
 
 bool saveState(const clap_plugin *plugin, const clap_plugin_state *state, std::string &data) {
 	clap_ostream stream{&data, [](const clap_ostream *s, const void *bytes, uint64_t size) {
@@ -125,13 +184,15 @@ struct Ports {
 	}
 };
 
-const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, double &load) {
+const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, double &load, std::string &sent) {
 	if (!plugin->init(plugin)) return "init failed";
 	auto ext = [&](const char *id) { return plugin->get_extension(plugin, id); };
 	auto *params = static_cast<const clap_plugin_params *>(ext(CLAP_EXT_PARAMS));
 	auto *state = static_cast<const clap_plugin_state *>(ext(CLAP_EXT_STATE));
 	auto *ports = static_cast<const clap_plugin_audio_ports *>(ext(CLAP_EXT_AUDIO_PORTS));
 	paramCount = params ? params->count(plugin) : 0;
+	const bool noteEffect = isNoteEffect(plugin);
+	NotesOut notesOut;
 	Ports inputs(plugin, ports, true), outputs(plugin, ports, false);
 	if (const char *problem = loadCheckState(plugin, state)) return problem;
 	if (!plugin->activate(plugin, sampleRate, 1, blockSize)) return "activate failed";
@@ -146,18 +207,30 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 		if (!plugin->start_processing(plugin)) error = "start_processing failed";
 		Events events;
 		double phase = 0;
-		for (int block = 0; !error && block < int(2 * sampleRate / blockSize); ++block) {
+		constexpr int blocks = int(2 * sampleRate / blockSize), stopped = int(0.5 * sampleRate / blockSize);
+		for (int block = 0; !error && block < blocks + (noteEffect ? stopped : 0); ++block) {
 			events.notes.clear();
-			if (block == 0 || block == 150)
+			events.midi.clear();
+			if (noteEffect && block < blocks && block % 20 == 10) {
+				const auto value = uint8_t(block % 128);
+				for (const auto &data : {std::array<uint8_t, 3>{0xb0, 1, value}, {0xb0, 74, value}, {0xe0, 0, value}, {0xd0, value, 0}})
+					events.midi.push_back({{sizeof(clap_event_midi), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_MIDI, 0}, 0, {data[0], data[1], data[2]}});
+			}
+			const int noteEnd = noteEffect ? 325 : 150; // an arpeggiator needs it while the transport plays
+			if (block == 0 || block == noteEnd)
 				events.notes.push_back({{sizeof(clap_event_note), 0, CLAP_CORE_EVENT_SPACE_ID,
 					uint16_t(block == 0 ? CLAP_EVENT_NOTE_ON : CLAP_EVENT_NOTE_OFF), 0}, -1, 0, 0, 60, 0.8});
 			for (uint32_t i = 0; i < blockSize; ++i, phase += 0.0576)
 				for (auto &port : inputs.data)
 					for (auto &channel : port) channel[i] = 0.25f * float(std::sin(phase));
-			const double seconds = double(block) * blockSize / sampleRate - 1; // the first second without a transport
-			const clap_event_transport transport = transportAt(std::fmax(0, seconds));
+			// The first second without a transport, then exactly from the first beat on: what plays on it has to get it
+			const double seconds = double(block - int(std::ceil(sampleRate / blockSize))) * blockSize / sampleRate;
+			clap_event_transport transport = transportAt(std::fmax(0, seconds));
+			if (block >= blocks) transport.flags &= ~uint32_t(CLAP_TRANSPORT_IS_PLAYING);
+			notesOut.lastTime = 0;
+			notesOut.frames = blockSize;
 			clap_process process{int64_t(block) * blockSize, blockSize, seconds < 0 ? nullptr : &transport, inputs.buffers.data(), outputs.buffers.data(),
-				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, &events.out};
+				uint32_t(inputs.buffers.size()), uint32_t(outputs.buffers.size()), &events.in, noteEffect ? &notesOut.out : &events.out};
 			const auto start = std::chrono::steady_clock::now();
 			if (plugin->process(plugin, &process) == CLAP_PROCESS_ERROR) error = "process returned an error";
 			busy += std::chrono::steady_clock::now() - start;
@@ -184,9 +257,13 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 	plugin->deactivate(plugin);
 	if (error) return error;
 	if (saveFailed) return "state save failed while processing";
-	load = busy.count() / 2 * 100;
+	load = busy.count() / (noteEffect ? 2.5 : 2) * 100;
 	rms = samples ? std::sqrt(sum / double(samples)) : 0;
-	if (samples && rms < 1e-5) return "silent"; // -100 dB, like the web check
+	if (noteEffect) {
+		sent = " events=" + std::to_string(notesOut.events) + " notes=" + std::to_string(notesOut.notes) + " held=" + std::to_string(notesOut.countHeld());
+		if (notesOut.error) return notesOut.error;
+		if (!notesOut.events) return "sends no notes or MIDI";
+	} else if (samples && rms < 1e-5) return "silent"; // -100 dB, like the web check
 
 	if (state) {
 		std::string first, second;
@@ -454,10 +531,11 @@ int main(int argc, char **argv) {
 		}
 		double rms = 0, load = 0;
 		uint32_t params = 0;
-		const char *error = plugin ? check(plugin, rms, params, load) : "create_plugin failed";
+		std::string sent;
+		const char *error = plugin ? check(plugin, rms, params, load, sent) : "create_plugin failed";
 		if (!error && wclap_get_error(handle, message, sizeof(message))) error = message;
-		std::printf("%s %s params=%u rms=%.2f dB cpu=%.1f%%%s%s\n", error ? "FAIL" : "ok  ", id.c_str(), params,
-			20 * std::log10(std::fmax(rms, 1e-10)), load, error ? ": " : "", error ? error : "");
+		std::printf("%s %s params=%u rms=%.2f dB%s cpu=%.1f%%%s%s\n", error ? "FAIL" : "ok  ", id.c_str(), params,
+			20 * std::log10(std::fmax(rms, 1e-10)), sent.c_str(), load, error ? ": " : "", error ? error : "");
 		std::fflush(stdout);
 		failed += error != nullptr;
 		if (plugin) plugin->destroy(plugin);
