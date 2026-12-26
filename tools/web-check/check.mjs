@@ -208,7 +208,7 @@ async function dragSomething(page) {
     for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < columnsOf(grid); column++) {
         await dragAt(page, box, grid, row, column)
         await page.waitForTimeout(150)
-        if (await values() !== before) return grid
+        if (await values() !== before) return {...grid, hit: [row, column]}
         await page.keyboard.press("Escape") // a menu that opened
     }
     return null
@@ -336,11 +336,13 @@ async function sameAtDensity2(browser, index, grid) {
         const across = columnsOf(grid) - 1
         return Array.from({length: (grid.rows - 1) * across}, (_, i) => [Math.floor(i / across) + 1, i % across + 1])
     }
-    let first = await dragMap(browser, index, 1, grid, points(grid), 30)
+    // From the row on that changed something before: an editor may have nothing but a drawing area and disabled controls above it
+    const all = points(grid), from = Math.max(0, all.findIndex(([row]) => row === grid.hit?.[0]))
+    let first = await dragMap(browser, index, 1, grid, [...all.slice(from), ...all.slice(0, from)], 30)
     if (!first.map.size) // only a finer grid may hit small controls at the bottom
         first = await dragMap(browser, index, 1, grid, points(grid).reverse(), 30)
     // A button near the top hides the controls, or they are at the bottom. Or a double click switched something on and off again
-    for (const other of [GRIDS[0], ...GRIDS.filter(g => g !== GRIDS[0] && g !== grid)]) if (!first.map.size)
+    for (const other of [GRIDS[0], ...GRIDS.filter(g => g !== GRIDS[0])]) if (!first.map.size)
         first = await dragMap(browser, index, 1, grid = other, other === GRIDS[0] ? points(grid).reverse() : points(grid), 90)
     const alike = (one, two) => [...one].filter(([point, changed]) => two.get(point)?.some(i => changed.includes(i))).map(([point]) => point)
     const one = first.map, same = alike(one, (await dragMap(browser, index, 2, grid, first.dragged, Infinity)).map)
