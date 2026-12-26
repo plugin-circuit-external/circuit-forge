@@ -670,7 +670,7 @@ license = "GPL-3.0"
 framework = "juce-cmake"
 type = "effect"
 wave = "1"
-status = "candidate"
+status = "porting"
 stars = 26
 release = "v1.0.0"
 commit = "14947a0ffa"
@@ -1070,7 +1070,7 @@ license = "MIT"
 framework = "other"
 type = "instrument"
 wave = "2"
-status = "candidate"
+status = "porting"
 stars = 85
 commit = "bba9e06713"
 kloc = 5.0
@@ -1183,7 +1183,7 @@ license = "AGPL-3.0"
 framework = "juce-projucer"
 type = "instrument"
 wave = "2"
-status = "candidate"
+status = "porting"
 stars = 39
 release = "multiversion"
 commit = "35f0676f1d"
@@ -1760,3 +1760,103 @@ commit = "f05072e85a"
 kloc = 53.7
 risks = ["opengl", "x86-simd", "inline-asm"]
 note = "LICENSE.md grants no licence for the original engine, artwork and sounds"
+
+[[plugin]]
+name = "MNO"
+upstream = "https://github.com/charCulbert/mno"
+license = "MIT"
+framework = "clap-first"
+type = "instrument"
+wave = "1"
+status = "porting"
+release = "v1.1.0"
+
+[[plugin]]
+name = "Slide"
+upstream = "https://github.com/charCulbert/slide"
+license = "MIT"
+framework = "clap-first"
+type = "effect"
+wave = "1"
+status = "porting"
+release = "v0.2.0"
+
+[[plugin]]
+name = "Tapa"
+upstream = "https://github.com/charCulbert/Tapa"
+license = "MIT"
+framework = "clap-first"
+type = "instrument"
+wave = "1"
+status = "porting"
+release = "v0.2.0"
+
+[[plugin]]
+name = "openDAW Commons plugins"
+upstream = "https://github.com/andremichelle/opendaw-commons"
+license = "MIT"
+framework = "other"
+type = "instrument"
+wave = "1"
+status = "porting"
+note = "commit 7ae8a940c7; Glitchfest, Simple Sine (CC0-1.0) and Xenon only"
+
+[[plugin]]
+name = "Hive"
+upstream = "https://github.com/andremichelle/open-webclap"
+license = "CC0-1.0"
+framework = "other"
+type = "note-effect"
+wave = "1"
+status = "porting"
+note = "ports/hive at 006dc71da2; a repository of its own, not a fork"
+
+[[plugin]]
+name = "Pearls"
+upstream = "https://github.com/andremichelle/open-webclap"
+license = "MIT"
+framework = "other"
+type = "effect"
+wave = "1"
+status = "porting"
+note = "ports/pearls at 006dc71da2; a repository of its own, not a fork"
+
+[[plugin]]
+name = "ProTracker"
+upstream = "https://github.com/andremichelle/ProTracker"
+license = "MIT"
+framework = "other"
+type = "instrument"
+wave = "1"
+status = "porting"
+note = "commit 95f93f223e"
+
+[[plugin]]
+name = "Radar"
+upstream = "https://github.com/andremichelle/radar"
+license = "MIT"
+framework = "juce-cmake"
+type = "instrument"
+wave = "1"
+status = "porting"
+note = "commit 79e60bae9a; the plugin is the rewrite in open-webclap ports/radar at 006dc71da2"
+
+[[plugin]]
+name = "Spiral303"
+upstream = "https://github.com/Spiralfractalplugins/spiral303"
+license = "GPL-3.0"
+framework = "clap-first"
+type = "instrument"
+wave = "1"
+status = "porting"
+release = "v0.37.2"
+
+[[plugin]]
+name = "ZL Spectrum Equalizer"
+upstream = "https://github.com/ZL-Audio/ZLSpectrumEqualizer"
+license = "AGPL-3.0"
+framework = "juce-cmake"
+type = "effect"
+wave = "1"
+status = "porting"
+release = "0.1.2"
