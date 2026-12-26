@@ -1827,8 +1827,8 @@ upstream = "https://github.com/andremichelle/ProTracker"
 license = "MIT"
 framework = "other"
 type = "instrument"
-wave = "1"
-status = "porting"
+wave = "done"
+status = "passed"
 note = "commit 95f93f223e"
 
 [[plugin]]
