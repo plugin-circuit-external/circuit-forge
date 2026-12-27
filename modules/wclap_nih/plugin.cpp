@@ -911,6 +911,9 @@ bool Wrapper::loadState (const std::vector<uint8_t>& all, bool isFromPage)
         hostParams->rescan (host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
     if (isFromPage)
     {
+        // The page sent it before it got the host's last one, and would show that now
+        if (echoToPage && link.session != nullptr)
+            sendSnapshot();
         if (hostState != nullptr)
             hostState->mark_dirty (host);
     }
@@ -959,6 +962,21 @@ bool Wrapper::receive (const void* data, size_t size)
                 if (type == protocol::param)
                     event.newValue = std::clamp (event.newValue, parameter->min, parameter->max);
                 const auto held = std::find (heldByPage.begin(), heldByPage.end(), id);
+                if (link.session == nullptr)
+                {
+                    // The last of a page that has closed. Its gestures have ended, so the value gets one of its own
+                    if (event.type == PageEvent::value)
+                    {
+                        pageEvents.push ({ PageEvent::begin, id, 0.0 });
+                        pageEvents.push (event);
+                        pageEvents.push ({ PageEvent::end, id, 0.0 });
+                    }
+                    else if (event.type == PageEvent::quietValue)
+                        pageEvents.push (event);
+                    if (hostParams != nullptr)
+                        hostParams->request_flush (host);
+                    break;
+                }
                 if (event.type == PageEvent::begin && held == heldByPage.end())
                     heldByPage.push_back (id);
                 else if (event.type == PageEvent::end && held != heldByPage.end())

@@ -12,6 +12,7 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -91,6 +92,8 @@ std::vector<clap_event_param_value_t> forPlugin;
 // Any CLAP can change its values without an event: the program, a value while the user drags something. NIH-plug has other ways
 std::unordered_set<clap_id> toldQuietly; // the module has the value, the host has not
 bool stateChanged = false;               // more than values
+bool wasIgnored = false;                 // such a change while a state settled
+int inputWaiting = 0;                    // pictures until the editor has surely handled the user's last input
 #endif
 
 void setInPlugin (clap_id id, double value)
@@ -253,7 +256,21 @@ void lookAtValues()
 /** Sends what the plugin has changed without an event. A plugin's own reaction to a state isn't news. */
 void tellChanges()
 {
-    if (std::exchange (stateChanged, false) && ! isSettling())
+    const auto isSame = [] (const auto& entry)
+    {
+        double now = 0.0;
+        return ! params->get_value (plugin, entry.first, &now) || (float) now == (float) entry.second;
+    };
+    // If the ignored one did change something, only the whole state is right: single values could end up in another program
+    if (wasIgnored && ! isSettling())
+    {
+        wasIgnored = false;
+        stateChanged |= ! std::all_of (known.begin(), known.end(), isSame);
+    }
+    const auto isChanged = std::exchange (stateChanged, false);
+    if (isChanged && isSettling())
+        wasIgnored = true;
+    else if (isChanged)
     {
         protocol::Writer w (protocol::state);
         const auto all = saveState();
@@ -309,11 +326,13 @@ void loadState (const uint8_t* data, size_t size)
     lookAtValues();
 #if WCLAP_RUST
     toldQuietly.clear();
-    stateChanged = false;
+    stateChanged = wasIgnored = false;
+    // A click the editor hasn't handled yet changes this state: it is the user's doing, not a part of loading
+    settledAt = inputWaiting > 0 ? 0.0 : emscripten_get_now() + 300.0;
 #else
     lookAtFields (false);
-#endif
     settledAt = emscripten_get_now() + 300.0;
+#endif
 }
 
 void reportSize()
@@ -442,7 +461,13 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_from_module (const uint8_t* data, size_t siz
 }
 
 /** Before a click, a wheel movement or a key gets to the editor: what changes from here on is the user's doing. */
-EMSCRIPTEN_KEEPALIVE void wclap_nih_user_input() { settledAt = 0.0; }
+EMSCRIPTEN_KEEPALIVE void wclap_nih_user_input()
+{
+    settledAt = 0.0;
+#if WCLAP_RUST
+    inputWaiting = 3; // iced takes it with the next picture, and its commands can need another one
+#endif
+}
 
 /** For every picture, and now and then while the page is hidden. */
 EMSCRIPTEN_KEEPALIVE void wclap_nih_idle()
@@ -461,6 +486,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_idle()
     if (std::exchange (callbackRequested, false))
         plugin->on_main_thread (plugin);
     tellChanges();
+    inputWaiting = std::max (0, inputWaiting - 1);
 #endif
     if (std::exchange (sizeRequested, false))
         reportSize();
