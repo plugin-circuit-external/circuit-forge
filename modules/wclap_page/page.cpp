@@ -473,7 +473,8 @@ struct Layer
         return path;
     }
 
-    /** The plugin's own groups, or neighbours whose names begin with the same word: "VCF Freq", "VCF Reso". */
+    /** The plugin's own groups, or neighbours whose names begin with the same word, "VCF Freq", "VCF Reso", or end in the same
+        number, "Freq 1", "Decay 1", "Pan 1". */
     void findGroups()
     {
         if (std::any_of (list.begin(), list.end(), [] (const auto& p) { return p.info.module[0] != 0; }))
@@ -495,8 +496,27 @@ struct Layer
             const auto length = name.find (' ');
             return length == std::string::npos || length < 2 || name.find_first_not_of (' ', length) == std::string::npos ? std::string() : name.substr (0, length);
         };
+        const auto lastNumber = [] (const std::string& name)
+        {
+            const auto space = name.find_last_of (' ');
+            return space == std::string::npos || space == 0 || space + 1 == name.size() || name.find_first_not_of ("0123456789", space + 1) != std::string::npos
+                     ? std::string() : name.substr (space + 1);
+        };
         for (size_t i = 0; i < list.size();)
         {
+            const auto numbered = lastNumber (list[i].name);
+            auto end = i + 1;
+            while (end < list.size() && ! numbered.empty() && lastNumber (list[end].name) == numbered)
+                ++end;
+            if (end - i > 2)
+            {
+                for (; i < end; ++i)
+                {
+                    list[i].group = numbered;
+                    list[i].name.erase (list[i].name.find_last_of (' '));
+                }
+                continue;
+            }
             const auto word = firstWord (list[i].name);
             auto next = i + 1;
             while (next < list.size() && ! word.empty() && firstWord (list[next].name) == word)

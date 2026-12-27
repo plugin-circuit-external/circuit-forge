@@ -24,7 +24,7 @@ The plugin's features and parameters decide, there is nothing to set.
 | 1 or 2 controls | wide rows |
 | 3 to 6 | tall faders |
 | 7 to 16 | rows in columns |
-| more | rows in groups, named at the left: the parameters' `module` path, or neighbours whose names begin with the same word (`VCF Freq`, `VCF Reso`) |
+| more | rows in groups, named at the left: the parameters' `module` path, or neighbours whose names begin with the same word (`VCF Freq`, `VCF Reso`) or end in the same number (`Freq 1`, `Decay 1`, `Pan 1`) |
 | Names instead of numbers | buttons if they fit, else a menu. JUCE doesn't say which parameters are choices, so the layer reads their texts: up to 16 that stay the same over a part of the range each |
 | Instruments | a keyboard |
 

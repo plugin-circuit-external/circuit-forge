@@ -315,7 +315,12 @@ function layout() {
     const tall = params.length >= 3 && params.length <= 6 && width >= 84 * params.length
     // Groups have their names at the left, each begins a row. A narrow page leaves them out
     const many = params.length > 16, rail = many && width >= 560 && params.some(p => p.group) ? 104 : 0
-    const columns = tall ? params.length : Math.min(params.length || 1, clamp(Math.floor((width - rail) / (many ? 190 : 205)), 1, 6))
+    let columns = tall ? params.length : Math.min(params.length || 1, clamp(Math.floor((width - rail) / (many ? 190 : 205)), 1, 6))
+    // The same few for each key or voice: a row for each group, so that the same kind stands below itself
+    const sizes = params.reduce((all, p) => all.set(p.group, (all.get(p.group) || 0) + 1), new Map())
+    const usual = [...sizes.values()].sort((a, b) => a - b)[sizes.size >> 1]
+    if (rail && sizes.size > 7 && usual > columns && usual < 9 && (width - rail) / usual >= 120
+        && [...sizes.values()].filter(size => size === usual).length >= 0.8 * sizes.size) columns = usual
     if (shown === `${tall} ${rail} ${columns}`) return
     shown = `${tall} ${rail} ${columns}`
     document.body.classList.toggle("tall", tall)
