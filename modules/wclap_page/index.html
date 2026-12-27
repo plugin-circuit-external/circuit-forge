@@ -135,7 +135,7 @@ const originOf = p => p.min < 0 && p.max > 0 ? -p.min / range(p) : Math.abs((p.d
 
 function control(p, tall) {
     const cell = make("div", "cell"), name = make("span", "name", p.name)
-    cell.title = p.name
+    cell.title = p.full
     cell.append(name)
     let value = p.default
     const send = next => {
@@ -151,7 +151,7 @@ function control(p, tall) {
         if (tall ? p.choices.length <= 5 : letters <= 14) {
             const options = make("div", "options")
             options.setAttribute("role", "radiogroup")
-            options.setAttribute("aria-label", p.name)
+            options.setAttribute("aria-label", p.full)
             const buttons = p.choices.map(([next, text]) => {
                 const button = make("button", "", text)
                 button.setAttribute("role", "radio")
@@ -165,7 +165,7 @@ function control(p, tall) {
             return {cell, receive: v => {value = v; show()}}
         }
         const text = make("span", "value"), select = make("select")
-        select.setAttribute("aria-label", p.name)
+        select.setAttribute("aria-label", p.full)
         p.choices.forEach((c, i) => select.append(new Option(c[1], i)))
         select.onchange = () => {send(p.choices[select.value][0]); show()}
         const show = () => {
@@ -211,7 +211,7 @@ function control(p, tall) {
 
     cell.classList.add("slider")
     cell.tabIndex = 0
-    for (const [key, v] of Object.entries({role: "slider", "aria-label": p.name, "aria-valuemin": p.min, "aria-valuemax": p.max, "aria-orientation": tall ? "vertical" : "horizontal"})) cell.setAttribute(key, v)
+    for (const [key, v] of Object.entries({role: "slider", "aria-label": p.full, "aria-valuemin": p.min, "aria-valuemax": p.max, "aria-orientation": tall ? "vertical" : "horizontal"})) cell.setAttribute(key, v)
     const step = p.stepped ? 1 : 0
     const round = v => clamp(step ? Math.round(v) : v, p.min, p.max)
     const once = next => {
@@ -281,7 +281,7 @@ function control(p, tall) {
     function edit() {
         const input = make("input")
         input.value = text.textContent
-        input.setAttribute("aria-label", `${p.name}, new value`)
+        input.setAttribute("aria-label", `${p.full}, new value`)
         holding++
         const close = () => {
             input.onblur = null
@@ -346,7 +346,8 @@ function layout() {
             main.append(label)
         }
         members.forEach((p, i) => {
-            const {cell, receive} = control(rail || !p.group ? p : {...p, name: `${p.group} ${p.name}`}, tall)
+            const full = !p.group ? p.name : /^\d+$/.test(p.group) ? `${p.name} ${p.group}` : `${p.group} ${p.name}`
+            const {cell, receive} = control({...p, full, name: rail ? p.name : full}, tall)
             const entry = {last: null, receive: (...now) => receive(...entry.last = now)}
             cells.set(p.id, entry)
             if (values.get(p.id)) entry.receive(...values.get(p.id))

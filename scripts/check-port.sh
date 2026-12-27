@@ -12,6 +12,8 @@ failed=0
 # port-metadata.sh puts it there: the state of a plugin that is silent without one
 state=$forge/build/metadata/$(basename "$bundle" .wclap)/check-state
 if [ -f "$state" ]; then export CHECK_STATE=$state; else unset CHECK_STATE; fi
+# random_start: it starts with other values each time, so that state isn't for a silent plugin
+if [ -f "${state%-state}-random" ]; then export CHECK_RANDOM=1; else unset CHECK_RANDOM; fi
 # the key it plays, if that isn't 60, and the keys to type into an editor that has nothing to drag
 note=${state%-state}-note keys=${state%-state}-keys
 if [ -f "$note" ]; then export CHECK_NOTE=$(cat "$note"); else unset CHECK_NOTE; fi

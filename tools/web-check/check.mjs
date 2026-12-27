@@ -21,7 +21,8 @@
 // A note effect (its feature, or a note output without any audio output) has to send notes or MIDI instead of sound. It gets controllers, too.
 //
 // CHECK_STATE is the file of a state for a plugin that is silent without one (check_state in wclap/port.toml): silent it has to be, and to
-// make sound with it. It is also for one that starts with other, random values each time: its editor gets the state before the screenshot.
+// make sound with it. With CHECK_RANDOM=1 (random_start) it is for one that starts with other,
+// random values each time: its editor gets the state before the screenshot.
 //
 // Not covered: meters that stand still, menus.
 import {existsSync, mkdirSync, readFileSync} from "fs"
@@ -477,11 +478,9 @@ async function checkPlugin(name, browser, index) {
     await blank.goto(`${origin}/blank`)
     const sound = await blank.evaluate(render, {worklet, index, state: checkState, key: checkNote})
     if (sound.error) return {failures: [sound.error]}
-    let startsRandomly = false
+    const startsRandomly = checkState && !!process.env.CHECK_RANDOM
     if (checkState) {
         const without = await blank.evaluate(render, {worklet, index, key: checkNote})
-        const again = await blank.evaluate(render, {worklet, index, key: checkNote})
-        startsRandomly = without.events === null && without.db > -100 && Math.abs(without.db - again.db) > 1e-3
         if (startsRandomly) sound.note = "starts with random values"
         if (without.error || without.bad) failures.push(`without the check_state: ${without.error || "output isn't finite"}`)
         // A note effect may pass on what it gets, all the controllers and the one note

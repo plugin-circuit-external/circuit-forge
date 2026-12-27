@@ -365,6 +365,12 @@ def main():
     check_state.unlink(missing_ok=True)
     if "check_state" in config:
         shutil.copyfile(port / config["check_state"], check_state)
+    check_random = check_state.with_name("check-random")
+    check_random.unlink(missing_ok=True)
+    if config.get("random_start"):
+        if "check_state" not in config:
+            sys.exit("port-metadata: wclap/port.toml: random_start needs a check_state")
+        check_random.touch()
     for key in ("check_note", "check_keys"):
         file = FORGE / f"build/metadata/{name}/{key.replace('_', '-')}"
         file.unlink(missing_ok=True)

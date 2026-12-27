@@ -61,7 +61,8 @@ pattern in the state. The drags then have to change the saved state, and loading
 
 `check_state = "wclap/check-state.bin"` is for a plugin that is silent until the user loads something, such as a sampler without a
 sample: a state of the plugin that makes it sound. The check loads it before it listens. Without it the plugin has to be silent.
-It is also for a plugin that starts with other, random values each time: the pictures of the browsers can only be compared with the same state.
+With `random_start = true` it is for a plugin that starts with other, random values each time: the pictures of the browsers can only be compared
+with the same state.
 
 `check_note = 36` is the key the check plays, for a plugin that does nothing at 60. `check_keys = "n"` is for an editor that is worked with the
 keyboard only, natively too: the check types this after a click into the middle instead of dragging, and it has to change something.
