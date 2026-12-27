@@ -55,11 +55,12 @@ iPlug2's own CLAP. iPlug2's other submodules and downloaded libraries (Skia) are
 handler gets the first file and its folder. So that a list of the folder's files has something to show, several can be chosen at once.
 The handler runs in the page only: send the path on with `SendMessageToModule()` when the page's plugin could read the file.
 A session carries the files that the module's `ListSessionFiles()` names, appended to the plugin's own state. Older iPlug2 sessions
-still load. `PromptForDirectory()` is there, **untested**. Saving isn't supported.
+still load. When a state is loaded, module and page forget all files that it doesn't carry; a refused state changes none. `PromptForDirectory()` is there, **untested**. Saving isn't supported.
 
 ## What to look at
 
 - `ShowMessageBox()` returns at once with `kNoResult`: use the completion handler.
-- `OnReset()` runs in `activate` and for the host's `reset`, the latter on the audio thread.
+- `OnReset()` runs in `activate` and for the host's `reset`, the latter on the audio thread. If it allocates, locks or takes long, override
+  `OnHostReset()` and only clear the sound there.
 - The clipboard: text gets in with Cmd/Ctrl+V only, not from a menu.
 - System fonts by name don't exist in a page. Skia, Metal, `IWebViewControl`, `PLUG_HOST_RESIZE`, MIDI, sysex and side chains: **untested**.

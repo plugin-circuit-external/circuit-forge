@@ -26,6 +26,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <sys/stat.h>
@@ -119,6 +120,28 @@ public:
         owners().erase (path);
     }
 
+    using Map = std::map<std::string, std::vector<uint8_t>>;
+
+    /** These instead of all others, which are returned. */
+    Map replace (Map wanted)
+    {
+        for (const auto& [path, contents] : files)
+        {
+            const auto same = wanted.find (path);
+            if (same != wanted.end() && same->second == contents)
+                continue;
+            if (const auto owner = owners().find (path); owner != owners().end() && owner->second == this)
+            {
+                unlink (path.c_str());
+                owners().erase (owner);
+            }
+        }
+        for (const auto& [path, contents] : wanted)
+            if (const auto before = files.find (path); before == files.end() || before->second != contents)
+                owners().erase (path);
+        return std::exchange (files, std::move (wanted));
+    }
+
     void mount()
     {
         for (const auto& [path, contents] : files)
@@ -137,7 +160,7 @@ public:
         }
     }
 
-    std::map<std::string, std::vector<uint8_t>> files;
+    Map files;
 
 private:
     static std::map<std::string, const Files*>& owners()
@@ -527,7 +550,7 @@ PluginClap::PluginClap (const clap_host_t* h) : host (h)
     };
     clap.start_processing = [] (const clap_plugin_t*) { return true; };
     clap.stop_processing = [] (const clap_plugin_t*) {};
-    clap.reset = [] (const clap_plugin_t* p) { self (p).plugin->OnReset(); };
+    clap.reset = [] (const clap_plugin_t* p) { self (p).plugin->OnHostReset(); };
     clap.process = [] (const clap_plugin_t* p, const clap_process_t* process) { return self (p).process (*process); };
     clap.get_extension = [] (const clap_plugin_t* p, const char* id) { return self (p).getExtension (id); };
     clap.on_main_thread = [] (const clap_plugin_t* p)
@@ -807,6 +830,7 @@ bool PluginClap::loadState (const clap_istream_t& stream)
         all.insert (all.end(), block.begin(), block.begin() + (std::ptrdiff_t) size);
     }
 
+    Files::Map found;
     auto own = all.size();
     if (all.size() >= 16 && std::memcmp (all.data() + all.size() - 8, stateMark, 8) == 0)
     {
@@ -826,11 +850,13 @@ bool PluginClap::loadState (const clap_istream_t& stream)
             const auto size = r.get<uint32_t>();
             if (! r.ok || ! r.has (size) || ! Files::isAllowed (path))
                 return false;
-            files.set (path, r.p, size);
+            found[path].assign (r.p, r.p + size);
             r.p += size;
         }
     }
 
+    // What the session doesn't name is forgotten, here and in the page: otherwise every file ever chosen would stay in memory
+    auto previous = files.replace (std::move (found));
     files.mount();
     IByteChunk chunk;
     chunk.PutBytes (all.data(), (int) own);
@@ -847,6 +873,11 @@ bool PluginClap::loadState (const clap_istream_t& stream)
         std::fprintf (stderr, "state: %s\n", e.what());
     }
     muted = false;
+    if (! ok) // the plugin still has its old files
+    {
+        files.replace (std::move (previous));
+        files.mount();
+    }
     for (int i = 0; i < numParameters; ++i)
         if (auto& p = *plugin->GetParam (i); ! isFinite (p.Value()))
         {

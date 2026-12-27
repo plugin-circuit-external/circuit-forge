@@ -55,6 +55,9 @@ public:
     /** Files below kFileFolder that the state refers to: they are saved with it. */
     virtual void ListSessionFiles (std::vector<std::string>&) const {}
 
+    /** The host wants silence, on the audio thread. Many plugins allocate or lock in OnReset(): then only clear the sound here. */
+    virtual void OnHostReset() { OnReset(); }
+
     /** For the editor: the module gets this message, the editor's own plugin doesn't. */
     void SendMessageToModule (int msgTag, int ctrlTag = kNoTag, int dataSize = 0, const void* pData = nullptr) { link.messageFromEditor (msgTag, ctrlTag, dataSize, pData); }
 

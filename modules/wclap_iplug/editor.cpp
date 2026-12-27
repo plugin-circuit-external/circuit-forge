@@ -10,10 +10,13 @@
 #include <algorithm>
 #include <cstdio>
 #include <memory>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace wclap_iplug
 {
@@ -91,6 +94,9 @@ bool read (const std::string& path, std::vector<uint8_t>& contents)
     return true;
 }
 
+/** The module's files come right before each snapshot, all of them: what it has forgotten goes here, too. */
+std::set<std::string> filesHere, filesFromModule;
+
 void write (const std::string& path, const uint8_t* data, size_t size)
 {
     for (auto slash = path.find ('/', 1); slash != std::string::npos; slash = path.find ('/', slash + 1))
@@ -99,7 +105,16 @@ void write (const std::string& path, const uint8_t* data, size_t size)
     {
         std::fwrite (data, 1, size, f);
         std::fclose (f);
+        filesHere.insert (path);
     }
+}
+
+void forgetOldFiles()
+{
+    for (const auto& path : filesHere)
+        if (filesFromModule.count (path) == 0)
+            unlink (path.c_str());
+    filesHere = std::exchange (filesFromModule, {});
 }
 
 //==============================================================================
@@ -163,11 +178,15 @@ EMSCRIPTEN_KEEPALIVE void wclap_iplug_receive (const uint8_t* data, size_t size)
     if (type == frames::file)
     {
         if (std::string path; frames::readFile (r, path))
+        {
             write (path, r.p, (size_t) (r.end - r.p));
+            filesFromModule.insert (path);
+        }
         return;
     }
     if (type == protocol::snapshot)
     {
+        forgetOldFiles();
         const auto isNew = plugin == nullptr;
         if (isNew)
         {
