@@ -389,6 +389,7 @@ def main():
         "description": config["description"], **({"homepage": config["homepage"]} if "homepage" in config else {}), "authors": config["authors"],
         "license": config["license"], "bundleLicense": combined([config["license"], *(c["license"] for c in components)]), "licenseFiles": licences + ["THIRD-PARTY.txt"],
         **({"displayOnly": True} if config.get("display_only") else {}),
+        **({"pictureOnly": True} if config.get("picture_only") else {}),
         **({"stateOnly": True} if config.get("state_only") else {}),
         **({} if closed else {"source": source}),
         **({} if not upstream else {"upstream": {"repository": upstream["repository"], "commit": upstream["commit"],

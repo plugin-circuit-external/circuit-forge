@@ -60,6 +60,7 @@
       }
     },
     "displayOnly": {"description": "The editor only shows something, nothing in it changes a parameter", "const": true},
+    "pictureOnly": {"description": "The editor is only a picture, and the plugin has no parameters", "const": true},
     "stateOnly": {"description": "The editor's controls change the plugin's state, but none of its parameters", "const": true},
     "thirdParty": {
       "description": "Everything else in the bundle: libraries, fonts, artwork, samples, the compilers' runtime",

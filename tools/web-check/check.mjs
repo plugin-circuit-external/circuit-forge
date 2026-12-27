@@ -12,6 +12,9 @@
 // A bundle whose metadata.json says "displayOnly" (display_only in wclap/port.toml) has an editor without controls, such as a spectrogram. There
 // no drag may change a parameter, loading a state has to take back what the host has changed, and the editor has to show a sound.
 //
+// One whose metadata.json says "pictureOnly" (picture_only) has an editor that is nothing but a picture, for a plugin without any parameter. Dragging
+// must not change the saved state.
+//
 // One whose metadata.json says "stateOnly" (state_only) has controls, but none of a parameter, such as a step sequencer. There the drags have
 // to change the saved state instead, no parameter, and loading the state has to bring the same bytes back.
 //
@@ -29,7 +32,7 @@ import * as playwright from "playwright"
 
 const bundle = resolve(process.argv[2]), shots = process.argv[3]
 const forge = join(dirname(fileURLToPath(import.meta.url)), "../..")
-const metadata = join(bundle, "metadata.json"), {displayOnly = false, stateOnly = false} = existsSync(metadata) ? JSON.parse(readFileSync(metadata, "utf8")) : {}
+const metadata = join(bundle, "metadata.json"), {displayOnly = false, stateOnly = false, pictureOnly = false} = existsSync(metadata) ? JSON.parse(readFileSync(metadata, "utf8")) : {}
 if (shots) mkdirSync(shots, {recursive: true})
 
 const TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm",
@@ -307,6 +310,15 @@ const soundInput = () => {
     }
 }
 
+// The editor of a plugin without parameters that is only a picture. Returns what went wrong
+async function checkPicture(page) {
+    if (await page.locator("#params .param").count()) return ["metadata.json says pictureOnly, but the plugin has parameters"]
+    const before = await stateLines(page), box = await page.locator("#plugin").boundingBox()
+    for (const grid of GRIDS) for (let row = 1; row < grid.rows; row++) for (let column = 1; column < columnsOf(grid); column += 2) await dragAt(page, box, grid, row, column)
+    await page.waitForTimeout(1000)
+    return await stateLines(page) === before ? [] : ["metadata.json says pictureOnly, but dragging in the editor changes the saved state"]
+}
+
 // The editor of a plugin that only shows something. Returns what went wrong
 async function checkDisplay(page) {
     const problems = [], values = () => page.locator("#params").innerText(), before = await values()
@@ -503,11 +515,15 @@ async function checkPlugin(name, browser, index) {
         }
         if (!drawn) failures.push("the editor is blank")
         ;(pictures[index] ??= {})[name] = png
-        const {grid, problem} = displayOnly ? {} : await dragAndRestore(page)
+        const {grid, problem} = displayOnly || pictureOnly ? {} : await dragAndRestore(page)
         if (problem) failures.push(problem)
         if (displayOnly) {
             failures.push(...await checkDisplay(page))
             sound.note = "display only: no controls to drag"
+        }
+        if (pictureOnly) {
+            failures.push(...await checkPicture(page))
+            sound.note = "picture only: no parameter, nothing to drag"
         }
         // last, because it may change how the editor itself works (Cardinal's knob mode is a parameter)
         if (sound.params && !await followsHost(page)) failures.push("the editor doesn't show parameter changes from the host")
