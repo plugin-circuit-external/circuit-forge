@@ -234,6 +234,17 @@ const stateLines = page => page.evaluate(() => new Promise((done, failed) => {
 // What the editor's controls change
 const inputs = stateOnly ? stateLines : parameters
 
+// A drag may end on an editor's "Copy": never write to the clipboard of whoever runs the check
+async function openPage(browser, options) {
+    const page = await browser.newPage(options)
+    await page.addInitScript(() => {
+        let text = ""
+        const clipboard = {writeText: async t => {text = String(t)}, readText: async () => text, write: async () => {}, read: async () => []}
+        Object.defineProperty(Navigator.prototype, "clipboard", {configurable: true, get: () => clipboard})
+    })
+    return page
+}
+
 // The key to play and what to type into the editor instead of dragging (check_note and check_keys in wclap/port.toml)
 const checkNote = Number(process.env.CHECK_NOTE ?? 60), checkKeys = process.env.CHECK_KEYS
 
@@ -348,7 +359,7 @@ async function checkDisplay(page) {
 // Which parameters does each of these points of a grid change? Stops after a minute, or after `giveUp` seconds
 // without any reaction. A point has `longest` ms to react.
 async function dragMap(browser, index, density, grid, points, giveUp, longest = 800) {
-    const page = await browser.newPage({viewport: VIEWPORT, deviceScaleFactor: density})
+    const page = await openPage(browser, {viewport: VIEWPORT, deviceScaleFactor: density})
     await sameScreen(page)
     await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
     await openEditor(page)
@@ -435,7 +446,7 @@ const differentPixels = (page, one, other) => page.evaluate(async data => {
 }, [one, other].map(png => png.toString("base64")))
 
 async function comparePictures() {
-    const browser = await playwright[names[0]].launch(), page = await browser.newPage()
+    const browser = await playwright[names[0]].launch(), page = await openPage(browser)
     await page.goto(`${origin}/blank`)
     for (const [index, shown] of pictures.entries()) {
         const [first, ...others] = Object.keys(shown || {})
@@ -450,7 +461,7 @@ async function comparePictures() {
 }
 
 async function checkPlugin(name, browser, index) {
-    const failures = [], blank = await browser.newPage()
+    const failures = [], blank = await openPage(browser)
     await blank.goto(`${origin}/blank`)
     const sound = await blank.evaluate(render, {worklet, index, state: checkState, key: checkNote})
     if (sound.error) return {failures: [sound.error]}
@@ -469,7 +480,7 @@ async function checkPlugin(name, browser, index) {
         sound.note = "EDITOR NOT CHECKED, this WebKit has no WebGL in workers"
     else if (sound.gui) {
         // dark as the test page: Firefox hands its scheme on to the editor, the others take the one set here
-        const page = await browser.newPage({viewport: VIEWPORT, colorScheme: "dark"})
+        const page = await openPage(browser, {viewport: VIEWPORT, colorScheme: "dark"})
         await sameScreen(page)
         if (process.env.NO_SOUND_CARD && name === "firefox") await page.addInitScript(timerAudio, worklet)
         else if (displayOnly) await page.addInitScript(soundInput)
