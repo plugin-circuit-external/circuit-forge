@@ -99,6 +99,8 @@ struct Param
     double sent = 0.0, loadedValue = 0.0;
     double late = 0.0; // the last value that found the queue full
     bool isLate = false;
+    bool isAwaited = false; // the page has set it and wants to know what became of that
+    uint32_t editedAt = 0;
     std::string sentText;
 };
 
@@ -661,6 +663,7 @@ struct Layer
     void sendValues (bool all)
     {
         std::vector<uint8_t> bytes { values };
+        const auto isApplied = applied.load (std::memory_order_acquire); // before the values are read
         for (auto& p : list)
         {
             double value = 0.0;
@@ -669,8 +672,12 @@ struct Layer
             // The text of one can depend on another, such as a time on "sync"
             auto text = textOf (p.info.id, value);
             text.resize (std::min<size_t> (text.size(), 255));
-            if (! all && value == p.sent && text == p.sentText)
+            // A plugin may refuse the page's value or put a trigger back at once: then nothing has changed, but the page is wrong
+            const auto isAnswer = p.isAwaited && (int32_t) (isApplied - p.editedAt) >= 0;
+            if (! all && ! isAnswer && value == p.sent && text == p.sentText)
                 continue;
+            if (isAnswer)
+                p.isAwaited = false;
             append (bytes, (uint32_t) p.info.id);
             append (bytes, value);
             append (bytes, (uint8_t) text.size());
@@ -724,7 +731,14 @@ struct Layer
         p.isLate = edits.numFree() <= reserved;
         p.late = value;
         if (! p.isLate)
-            edit (set, p.info.id, value);
+            sendValue (p);
+    }
+
+    void sendValue (Param& p)
+    {
+        edit (set, p.info.id, p.late);
+        p.isAwaited = true;
+        p.editedAt = edits.written.load (std::memory_order_relaxed);
     }
 
     void sendLate (Param& p, uint32_t needed = reserved)
@@ -732,7 +746,7 @@ struct Layer
         if (! p.isLate || edits.numFree() <= needed)
             return;
         p.isLate = false;
-        edit (set, p.info.id, p.late);
+        sendValue (p);
     }
 
     void playNote (uint8_t key, uint8_t velocity)

@@ -31,8 +31,8 @@ button, input, select { font: inherit; color: inherit }
 .cell.slider { cursor: ew-resize }
 .cell > * { position: relative }
 .cell .fill { position: absolute; inset: 0 auto 0 0; background: var(--fill) }
-.cell .name { flex: 1 1 auto; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.cell .value { flex: 0 1 auto; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+.cell .name { flex: 1 1 0; min-width: 3em; max-height: 2.2em; line-height: 1.1; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
+.cell .value { flex: none; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
 .cell.slider .value { cursor: text }
 .group { grid-column: 1; padding: 11px 8px 0 14px; color: var(--soft); font-weight: 600; overflow: hidden; overflow-wrap: anywhere }
 .cell input { position: absolute; inset: 0; width: 100%; padding: 0 12px; border: 0; background: var(--text); color: var(--ground); font-weight: 600; user-select: text; -webkit-user-select: text }
@@ -50,7 +50,7 @@ button, input, select { font: inherit; color: inherit }
 .tall .cell { flex-direction: column-reverse; align-items: flex-start; justify-content: space-between; padding: 12px }
 .tall .cell.slider { cursor: ns-resize }
 .tall .cell .fill { inset: auto 0 0 0 }
-.tall .cell .name { flex: none; max-width: 100%; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
+.tall .cell .name { flex: none; max-width: 100% }
 .tall .cell .value { max-width: 100%; font-size: 20px; line-height: 1.1; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2 }
 .tall .cell input { inset: 0 0 auto; height: 44px; font-size: 21px }
 .tall .options { flex: 1 1 auto; flex-direction: column; align-self: stretch; margin: -12px -12px 0 }
@@ -227,6 +227,7 @@ function control(p, tall) {
         if (e.button !== 0 || e.target.tagName === "INPUT") return
         cell.setPointerCapture(e.pointerId)
         held = true
+        holding++
         waiting = null
         raw = value
         last = along(e)
@@ -247,6 +248,7 @@ function control(p, tall) {
     cell.onpointerup = cell.onpointercancel = e => {
         if (!held) return
         held = false
+        letGo()
         release()
         command(END, p.id)
         if (moved < 3 && e.type === "pointerup") {
@@ -280,9 +282,11 @@ function control(p, tall) {
         const input = make("input")
         input.value = text.textContent
         input.setAttribute("aria-label", `${p.name}, new value`)
+        holding++
         const close = () => {
             input.onblur = null
             input.remove()
+            letGo()
         }
         input.onkeydown = e => {
             e.stopPropagation()
@@ -300,8 +304,13 @@ function control(p, tall) {
 }
 
 let shown = "" // what the grid was built for
+let holding = 0 // a control that is held or typed into must not be replaced
+const letGo = () => {
+    holding--
+    setTimeout(layout)
+}
 function layout() {
-    if (!about) return
+    if (!about || holding) return
     const {params} = about, main = $("controls"), width = innerWidth
     const tall = params.length >= 3 && params.length <= 6 && width >= 84 * params.length
     // Groups have their names at the left, each begins a row. A narrow page leaves them out
