@@ -382,3 +382,15 @@ diff --git a/modules/juce_audio_basics/utilities/juce_SmoothedValue.h b/modules/
              return;
  
          if (stepsToTarget <= 0)
+diff --git a/modules/juce_core/containers/juce_ListenerList.h b/modules/juce_core/containers/juce_ListenerList.h
+index ec78209..e0db886 100644
+--- a/modules/juce_core/containers/juce_ListenerList.h
++++ b/modules/juce_core/containers/juce_ListenerList.h
+@@ -332,6 +332,7 @@ private:
+                            "Please notify the JUCE team if you encounter this assertion");
+ 
+             data = std::make_shared<Data>();
++            data->iterators.reserve (8); // call() must not allocate: parameters call their listeners on the audio thread
+             state = State::initialised;
+             return;
+         }
