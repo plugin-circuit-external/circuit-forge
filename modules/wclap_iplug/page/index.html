@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Plugin editor</title>
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; background: #1d1e21; overflow: hidden; }
+        canvas { display: block; outline: none; touch-action: none; margin: 0 auto; }
+        #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                  color: #9a9a9a; font: 13px/1.4 system-ui, sans-serif; pointer-events: none; }
+        dialog { max-width: min(520px, 80vw); padding: 16px 18px; border: 1px solid #555; border-radius: 6px;
+                 background: #2b2c30; color: #e8e8e8; font: 13px/1.45 system-ui, sans-serif; }
+        dialog::backdrop { background: #0008; }
+        dialog h1 { margin: 0 0 8px; font-size: 14px; }
+        dialog p { margin: 0 0 14px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
+        dialog form { display: flex; gap: 8px; justify-content: flex-end; }
+        dialog button { min-width: 72px; padding: 5px 10px; border: 1px solid #666; border-radius: 4px; background: #3d3e44;
+                        color: inherit; font: inherit; }
+    </style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="status">Loading…</div>
+<script src="webclap-iplug.js"></script>
+<script src="ui.js"></script>
+<script>
+    // The plugin's webview page. Everything except the debug messages below is the generic kit.
+    const status = document.getElementById("status")
+    const started = performance.now()
+    startWebclapIplug({
+        onReady: () => {
+            status.remove()
+            // For the test host's stats line. Sent as JSON, which hosts that only relay binary frames ignore.
+            window.parent.postMessage({webclapDebug: "ready", initMs: Math.round(performance.now() - started),
+                width: window.innerWidth, height: window.innerHeight}, "*")
+        },
+        onError: message => {
+            if (status.isConnected) status.textContent = "Error: " + message
+            window.parent.postMessage({webclapDebug: "error", message}, "*")
+        }
+    })
+</script>
+</body>
+</html>

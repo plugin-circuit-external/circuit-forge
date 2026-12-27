@@ -69,7 +69,7 @@ function decodeUtf8(bytes) {
         if (b >= 0xf0) c = (b & 7) << 18 | (bytes[i++] & 63) << 12 | (bytes[i++] & 63) << 6 | bytes[i++] & 63
         else if (b >= 0xe0) c = (b & 15) << 12 | (bytes[i++] & 63) << 6 | bytes[i++] & 63
         else if (b >= 0xc0) c = (b & 31) << 6 | bytes[i++] & 63
-        text += String.fromCodePoint(c)
+        text += String.fromCodePoint(c <= 0x10ffff ? c : 0xfffd)
     }
     return text
 }
