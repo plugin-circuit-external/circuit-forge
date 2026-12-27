@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bitset>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -368,6 +369,7 @@ private:
 
     // main thread
     std::vector<clap_id> heldByPage;
+    std::bitset<16 * 128> keysHeldByPage; // channel * 128 + key
     clap_id timerId = CLAP_INVALID_ID;
     uint32_t width = 0, height = 0;
     int latency = 0;
@@ -884,6 +886,11 @@ void Plugin::pageGesture (clap_id id, bool begin)
 
 void Plugin::endPageGestures()
 {
+    for (size_t i = 0; keysHeldByPage.any() && i < keysHeldByPage.size(); ++i)
+        if (keysHeldByPage[i])
+            pageMidi.push ({ { uint8_t (0x80 | i / 128), uint8_t (i % 128), 0 }, 3 });
+    keysHeldByPage.reset();
+
     if (heldByPage.empty())
         return;
     for (const auto id : std::exchange (heldByPage, {}))
@@ -1258,6 +1265,8 @@ bool Plugin::receive (const void* data, size_t size)
             {
                 ShortMidi note { {}, (uint8_t) rest };
                 std::memcpy (note.data, r.p, rest);
+                if (const auto kind = note.data[0] & 0xf0; rest == 3 && (kind == 0x80 || kind == 0x90))
+                    keysHeldByPage[(note.data[0] & 0x0fu) * 128u + (note.data[1] & 0x7fu)] = kind == 0x90 && note.data[2] > 0;
                 pageMidi.push (note);
             }
             break;
