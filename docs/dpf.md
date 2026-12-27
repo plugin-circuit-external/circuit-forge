@@ -66,7 +66,7 @@ until the UI reports its size (**untested**).
 
 Several plugins from one repository, as in Dragonfly Reverb, are several bundles, built one after the other from the same
 `wclap/CMakeLists.txt`: `scripts/build-port.sh <port> <name>` passes the name as `CIRCUIT_FORGE_BUNDLE`. The workflow's `name` takes
-all names, separated by spaces, and `wclap/port.toml` has a `[bundle.<name>]` for each with its title and description. They
+all names, separated by spaces, and shares them out among up to 8 jobs; `wclap/port.toml` has a `[bundle.<name>]` for each with its title and description. They
 are released together.
 
 The example builds with `DPF=<DPF checkout> scripts/build-port.sh examples/dpf-example`.

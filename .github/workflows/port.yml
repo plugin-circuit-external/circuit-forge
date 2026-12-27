@@ -25,12 +25,24 @@ permissions:
   contents: read
 
 jobs:
-  build:
+  # A port with several bundles is built by up to 8 jobs, each with some of them
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 10
     outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+      several: ${{ steps.parts.outputs.several }}
       version: ${{ steps.version.outputs.version }}
+      kit: ${{ steps.version.outputs.kit }}
     steps:
+      - name: Share out the bundles
+        id: parts
+        env:
+          NAME: ${{ inputs.name }}
+        run: |
+          jq -rn --arg names "$NAME" '($names | [splits("\\s+")] | map(select(. != ""))) as $all | ([($all | length), 8] | min) as $jobs
+              | [range($jobs) as $job | {names: ([$all | to_entries[] | select(.key % $jobs == $job) | .value] | join(" ")), suffix: (if $jobs > 1 then "-\($job + 1)" else "" end)}]
+              | "parts=\(tojson)", "several=\(length > 1)"' | tee -a "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           repository: plugin-circuit-external/circuit-forge
@@ -44,7 +56,30 @@ jobs:
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
-        run: circuit-forge/scripts/port-version.sh port "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.clone_url // empty')" | tee -a "$GITHUB_OUTPUT"
+        run: |
+          circuit-forge/scripts/port-version.sh port "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.clone_url // empty')" | tee -a "$GITHUB_OUTPUT"
+          echo "kit=$(git -C circuit-forge rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    name: build${{ matrix.part.suffix }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: plugin-circuit-external/circuit-forge
+          ref: ${{ needs.plan.outputs.kit }} # the same for all bundles, also if the kit changes meanwhile
+          path: circuit-forge
+      - uses: actions/checkout@v4
+        with:
+          path: port
+          fetch-depth: 0
+          filter: blob:none
       - name: Fetch submodules
         working-directory: port
         env:
@@ -65,16 +100,16 @@ jobs:
         run: bash -c "$PREPARE"
       - name: Build
         env:
-          NAME: ${{ inputs.name }}
+          NAME: ${{ matrix.part.names }}
         run: for name in $NAME; do JOBS=$(nproc) circuit-forge/scripts/build-port.sh port "$name"; done
       - name: Metadata and notices
         env:
-          NAME: ${{ inputs.name }}
-          VERSION: ${{ steps.version.outputs.version }}
+          NAME: ${{ matrix.part.names }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: for name in $NAME; do circuit-forge/scripts/port-metadata.sh port "$name" "$VERSION"; done
       - name: Check
         env:
-          NAME: ${{ inputs.name }}
+          NAME: ${{ matrix.part.names }}
         run: |
           failed=0
           for name in $NAME; do circuit-forge/scripts/check-port.sh "circuit-forge/build/bundles/$name.wclap" || failed=1; done
@@ -82,20 +117,39 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: checks
+          name: checks${{ matrix.part.suffix }}
           path: circuit-forge/build/checks
       - name: Pack
         env:
-          NAME: ${{ inputs.name }}
+          NAME: ${{ matrix.part.names }}
         run: for name in $NAME; do circuit-forge/scripts/pack-port.py "circuit-forge/build/bundles/$name.wclap" release; done
       - uses: actions/upload-artifact@v4
         with:
-          name: release
+          name: release${{ matrix.part.suffix }}
           path: release
 
+  # The same two artifacts as of a port with one bundle
+  collect:
+    if: ${{ !cancelled() && needs.plan.outputs.several == 'true' }}
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: checks
+          pattern: checks-*
+          delete-merged: true
+      - uses: actions/upload-artifact/merge@v4
+        if: needs.build.result == 'success'
+        with:
+          name: release
+          pattern: release-*
+          delete-merged: true
+
   release:
-    if: inputs.release
-    needs: build
+    # Only if every bundle passed. Without always() a skipped collect would skip this too
+    if: ${{ always() && inputs.release && needs.build.result == 'success' && (needs.collect.result == 'success' || (needs.collect.result == 'skipped' && needs.plan.outputs.several == 'false')) }}
+    needs: [plan, build, collect]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -106,7 +160,7 @@ jobs:
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           notes=$(jq -rs '(map(.title) | join(", ")) as $titles | (if (map(.upstream.changes) | unique | length) == 1 then .[0].upstream.changes else (map("\n- \(.title): \(.upstream.changes)") | join("")) end) as $changes | (if (map(.license) | unique | length) == 1 then .[0].license else (map("\(.title) \(.license)") | join(", ")) end) as $licences | .[0] | "\($titles) for WebCLAP hosts, made from \(.upstream.repository) at \(.upstream.commit). \($changes)\n\nBuilt from \(.source.repository)/tree/\(.source.commit) with \(.source.kit.repository)/tree/\(.source.kit.commit). Licence: \($licences); all parts and their licences are in the JSON file and in THIRD-PARTY.txt inside each bundle."' ./*.json)
           gh release create "$VERSION" ./* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$VERSION" --notes "$notes"
