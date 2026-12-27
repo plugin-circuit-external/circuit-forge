@@ -238,6 +238,8 @@ def main():
     config |= bundles.get(name, {})
     bundle = FORGE / f"build/bundles/{name}.wclap"
     builds = [build for half in ("module", "editor") if (build := FORGE / f"build/{name}-{half}").is_dir()]
+    # Several bundles, and this one has circuit_forge_page() instead: nothing to build in this half
+    builds = [build for build in builds if build.name.endswith("-module") or (build / ".ninja_log").is_file()]
 
     declared = [{**entry, "folders": [port / path for path in entry.get("paths", [])]} for entry in config.get("component", [])]
     own = [port / path for path in config.get("own", [])]

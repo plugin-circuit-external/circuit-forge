@@ -63,6 +63,9 @@ struct Ring
         return true;
     }
 
+    /** For the thread that pushes. */
+    uint32_t numFree() const { return size - (written.load (std::memory_order_relaxed) - read.load (std::memory_order_acquire)); }
+
     std::array<T, size> items {};
     std::atomic<uint32_t> written { 0 }, read { 0 };
 };
@@ -94,6 +97,8 @@ struct Param
     std::string name, group;
     std::vector<Choice> choices;
     double sent = 0.0, loadedValue = 0.0;
+    double late = 0.0; // the last value that found the queue full
+    bool isLate = false;
     std::string sentText;
 };
 
@@ -148,7 +153,9 @@ struct Layer
     std::bitset<128> keys;
     std::vector<clap_id> held;
 
+    static constexpr uint32_t reserved = 256; // of the queue, for beginnings and ends
     Ring<Edit, 1024> edits;
+    Ring<Edit, 512> notes; // apart: only process() takes them, many plugins ignore notes in a flush
     Ring<Level, 512> levels;
     Ring<Midi, 512> midi;
     std::array<std::array<std::atomic<float>, soundSize>, 3> picture {}; // left, right, input
@@ -171,10 +178,10 @@ struct Layer
 
     //==============================================================================
     /** The page's edits as events: to the plugin before the host's own, and those of parameters to the host, too. */
-    void takeEdits (const clap_output_events_t* out)
+    void takeEdits (const clap_output_events_t* out, bool withNotes)
     {
         numOwn = 0;
-        for (Edit edit; numOwn < own.size() && edits.pop (edit);)
+        for (Edit edit; numOwn < own.size() && (edits.pop (edit) || (withNotes && notes.pop (edit)));)
         {
             auto& e = own[numOwn++];
             e = {};
@@ -303,7 +310,7 @@ struct Layer
 
     clap_process_status process (const clap_process_t& given)
     {
-        takeEdits (given.out_events);
+        takeEdits (given.out_events, true);
         const auto status = processRest (given);
         applied.store (edits.read.load (std::memory_order_relaxed), std::memory_order_release);
         return status;
@@ -404,7 +411,7 @@ struct Layer
             ownParams.flush = [] (const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out)
             {
                 auto& s = self (p);
-                s.takeEdits (out);
+                s.takeEdits (out, false);
                 s.hostEvents = in;
                 s.params->flush (p, &s.merged, out);
                 s.applied.store (s.edits.read.load (std::memory_order_relaxed), std::memory_order_release);
@@ -556,10 +563,14 @@ struct Layer
         if (bytes.size() < sizeof (head))
             return false;
         std::memcpy (head, bytes.data(), sizeof (head));
-        if (head[0] != stateMagic || bytes.size() != sizeof (head) + (size_t) head[1] * 12)
+        const auto rest = bytes.size() - sizeof (head);
+        if (head[0] != stateMagic || rest % 12 != 0 || rest / 12 != head[1] || edits.numFree() < list.size())
             return false;
         for (auto& p : list) // one that the state doesn't know gets its default
+        {
             p.loadedValue = p.info.default_value;
+            p.isLate = false;
+        }
         for (size_t at = sizeof (head); at < bytes.size(); at += 12)
         {
             uint32_t id = 0;
@@ -707,7 +718,32 @@ struct Layer
             hostParams->request_flush (host); // while there is no sound
     }
 
-    const Param* find (clap_id id) const
+    /** While nothing takes the edits, the queue fills up: then only a parameter's last value counts. */
+    void setValue (Param& p, double value)
+    {
+        p.isLate = edits.numFree() <= reserved;
+        p.late = value;
+        if (! p.isLate)
+            edit (set, p.info.id, value);
+    }
+
+    void sendLate (Param& p, uint32_t needed = reserved)
+    {
+        if (! p.isLate || edits.numFree() <= needed)
+            return;
+        p.isLate = false;
+        edit (set, p.info.id, p.late);
+    }
+
+    void playNote (uint8_t key, uint8_t velocity)
+    {
+        if (velocity > 0 ? notes.numFree() <= keys.size() : ! keys[key]) // the rest is for the ends of all keys
+            return;
+        keys[key] = velocity > 0;
+        notes.push ({ note, key, velocity / 127.0 });
+    }
+
+    Param* find (clap_id id)
     {
         const auto p = std::find_if (list.begin(), list.end(), [id] (const auto& param) { return param.info.id == id; });
         return p != list.end() && (p->info.flags & CLAP_PARAM_IS_READONLY) == 0 ? &*p : nullptr;
@@ -723,10 +759,13 @@ struct Layer
             watched.store ((int) rate.load (std::memory_order_relaxed), std::memory_order_relaxed); // a second
             if (what == hello)
             {
+                letGo(); // a page that was reloaded can't end what it held
                 for (Level l; levels.pop (l);) {} // what a page before this one has left
                 for (Midi m; midi.pop (m);) {}
                 sendAbout();
             }
+            for (auto& p : list)
+                sendLate (p);
             sendValues (what == hello);
             sendSound();
             sendEvents();
@@ -734,15 +773,14 @@ struct Layer
         }
         if (what == note && size == 3 && data[1] < 128 && data[2] < 128)
         {
-            keys[data[1]] = data[2] > 0;
-            edit (note, data[1], data[2] / 127.0);
+            playNote (data[1], data[2]);
             return true;
         }
         clap_id id = 0;
         if (size < 5)
             return false;
         std::memcpy (&id, data + 1, sizeof (id));
-        const auto* p = find (id);
+        auto* p = find (id);
         if (p == nullptr)
             return false;
         const auto isHeld = std::find (held.begin(), held.end(), id);
@@ -755,6 +793,7 @@ struct Layer
         else if (what == end && size == 5 && isHeld != held.end())
         {
             held.erase (isHeld);
+            sendLate (*p, 1);
             edit (end, id);
         }
         else if (what == set && size == 13)
@@ -762,7 +801,7 @@ struct Layer
             std::memcpy (&value, data + 5, sizeof (value));
             if (! std::isfinite (value))
                 return false;
-            edit (set, id, std::clamp (value, p->info.min_value, p->info.max_value));
+            setValue (*p, std::clamp (value, p->info.min_value, p->info.max_value));
         }
         else if (what == type && size > 5 && size < 200)
         {
@@ -770,7 +809,8 @@ struct Layer
             if (! params->text_to_value (&plugin, id, text.c_str(), &value) || ! std::isfinite (value))
                 return false;
             edit (begin, id);
-            edit (set, id, std::clamp (value, p->info.min_value, p->info.max_value));
+            setValue (*p, std::clamp (value, p->info.min_value, p->info.max_value));
+            sendLate (*p, 1);
             edit (end, id);
         }
         else
@@ -779,16 +819,24 @@ struct Layer
     }
 
     /** The page is gone: nothing it held may stay held. */
+    void letGo()
+    {
+        for (const auto id : held)
+        {
+            if (auto* p = find (id))
+                sendLate (*p, 1);
+            edit (end, id);
+        }
+        held.clear();
+        for (size_t key = 0; key < keys.size(); ++key)
+            if (keys[key])
+                playNote ((uint8_t) key, 0);
+    }
+
     void close()
     {
         watched.store (0, std::memory_order_relaxed);
-        for (const auto id : held)
-            edit (end, id);
-        held.clear();
-        for (uint32_t key = 0; key < 128; ++key)
-            if (keys[key])
-                edit (note, key);
-        keys.reset();
+        letGo();
     }
 
     const void* extension (const char* id)
