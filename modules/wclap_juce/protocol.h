@@ -18,6 +18,9 @@
         text      UI -> DSP   u32 count, count * (u32 clapId, f64 value): the texts of these values (a page of its
                               own, such as an HTML device panel, shows values as the plugin writes them)
                   DSP -> UI   u32 count, count * (u32 clapId, f64 value, u16 length, UTF-8 bytes)
+        programs  DSP -> UI   u32 height, u32 current, u32 count, count * (u16 length, UTF-8 bytes): the plugin's factory programs. The
+                              page itself (webclap-ui.js) shows a menu of this height above the editor, and exchanges the choice
+                              as the parameter programId, whose value is the program's number
 
     Types from firstPluginType on are the port's own: what an editor needs beyond parameters and state
     (ports/ripplerx, through PageExtension and ProcessorBridge), or a whole protocol for plugins whose editor
@@ -54,6 +57,7 @@ namespace protocol
         show     = 9,
         hover    = 10,
         text     = 11,
+        programs = 12,
 
         // Only in modules/wclap_nih
         fields   = 48, // to the plugin: JSON of the persisted fields the editor changed
@@ -64,6 +68,9 @@ namespace protocol
     constexpr uint8 firstPluginType = 64;
 
     constexpr uint32 version = 1;
+
+    /** The parameter "Program" of a plugin with JUCE_WEBCLAP_PROGRAMS, 'prst' as in JUCE's VST3 wrapper. */
+    constexpr uint32 programId = 0x70727374;
 
     /** Set on param/state frames the UI sends to seed a DSP side that has no values yet (empty snapshot). */
     constexpr uint8 flagSync = 1;

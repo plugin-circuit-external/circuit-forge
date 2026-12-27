@@ -1,5 +1,5 @@
-# A plugin without an editor that uses what most ports don't: a sidechain that is off by default, a second output, MIDI output
-# and the tempo. tools/buses-check.mjs compares what comes out with what has to.
+# A plugin without an editor that uses what most ports don't: a sidechain that is off by default, a second output, MIDI output,
+# the tempo, and programs. tools/buses-check.mjs compares what comes out with what has to.
 cmake_minimum_required(VERSION 3.25)
 project(juce-buses VERSION 1.0.0 LANGUAGES C CXX ASM)
 
@@ -16,4 +16,5 @@ include("${CIRCUIT_FORGE}/cmake/circuit-forge-juce.cmake")
 
 add_executable(buses_module module.cpp "${CIRCUIT_FORGE}/modules/wclap_juce/plugin.cpp")
 target_link_libraries(buses_module PRIVATE circuit_forge_juce)
+target_compile_definitions(buses_module PRIVATE JUCE_WEBCLAP_PROGRAMS=1)
 circuit_forge_module(buses_module BUNDLE "${CMAKE_BINARY_DIR}/juce-buses.wclap")

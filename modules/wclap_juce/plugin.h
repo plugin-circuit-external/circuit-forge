@@ -6,6 +6,13 @@
 
     Threads: `process` may run at the same time as any main-thread call. The audio thread takes no lock, allocates
     nothing and never dispatches JUCE messages or timers. The single-threaded build runs the same code.
+
+    JUCE_WEBCLAP_PROGRAMS=1, defined by the port for plugin.cpp, offers the processor's programs (getNumPrograms() > 1) as JUCE's
+    VST3 wrapper does: a stepped parameter "Program" after all others, whose texts are their names. The page gets a menu above
+    the editor. The main thread changes the program, as many plugins allocate there, and the values it sets go to the host and the page.
+    What the host set after it asked for the program, also in the same block, is set again after it: the host's order holds.
+    The state gets the number at its end, behind what the plugin wrote: loading chooses the program first and then applies the
+    plugin's state, so what the user had changed in it stays. States without a number load as before.
 */
 
 #pragma once

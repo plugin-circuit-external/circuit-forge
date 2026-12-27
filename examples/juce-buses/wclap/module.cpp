@@ -6,13 +6,17 @@
 namespace
 {
 /** Main output: half of the input. Second output: the sidechain, 1 added while the host plays at 120 bpm. Every note comes out
-    again, an octave higher and at the same time. */
-struct Buses final : juce::AudioProcessor
+    again, an octave higher and at the same time. Its programs set the parameter, which does nothing:
+    "Quarter" without telling anybody, "Late" in a message. */
+struct Buses final : juce::AudioProcessor, private juce::AsyncUpdater
 {
     Buses() : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo())
                                                .withInput ("Sidechain", juce::AudioChannelSet::mono(), false)
                                                .withOutput ("Output", juce::AudioChannelSet::stereo())
-                                               .withOutput ("Second", juce::AudioChannelSet::mono())) {}
+                                               .withOutput ("Second", juce::AudioChannelSet::mono()))
+    {
+        addParameter (parameter = new juce::AudioParameterFloat ({ "value", 1 }, "Value", 0.0f, 1.0f, 0.0f));
+    }
 
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override
     {
@@ -37,13 +41,37 @@ struct Buses final : juce::AudioProcessor
     bool producesMidi() const override { return true; }
     bool hasEditor() const override { return false; }
     juce::AudioProcessorEditor* createEditor() override { return nullptr; }
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    int getNumPrograms() override { return 4; }
+    int getCurrentProgram() override { return program; }
+    void setCurrentProgram (int index) override
+    {
+        program = index;
+        if (index == 1)
+            static_cast<juce::AudioProcessorParameter*> (parameter)->setValue (0.25f);
+        else if (index == 3)
+            triggerAsyncUpdate();
+        else
+            parameter->setValueNotifyingHost ((float) index * 0.25f);
+    }
+    void handleAsyncUpdate() override { parameter->setValueNotifyingHost (1.0f); }
+    const juce::String getProgramName (int index) override { return juce::StringArray { "Off", "Quarter", "Half", "Late" }[index]; }
     void changeProgramName (int, const juce::String&) override {}
-    void getStateInformation (juce::MemoryBlock&) override {}
-    void setStateInformation (const void*, int) override {}
+    void getStateInformation (juce::MemoryBlock& state) override
+    {
+        const auto value = parameter->get();
+        state.append (&value, sizeof (value));
+    }
+    void setStateInformation (const void* data, int size) override
+    {
+        if (float value = 0.0f; size == sizeof (value))
+        {
+            std::memcpy (&value, data, sizeof (value));
+            parameter->setValueNotifyingHost (value);
+        }
+    }
+
+    juce::AudioParameterFloat* parameter;
+    int program = 0;
 };
 } // namespace
 

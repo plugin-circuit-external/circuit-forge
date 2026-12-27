@@ -86,6 +86,40 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
         post({type: "desktop", width, height, pixelRatio})
     }
 
+    // The plugin's factory programs (protocol.h, "programs"): a menu above the editor, which the editor doesn't know of
+    const PROGRAM_ID = 0x70727374
+    let programs = null
+    function showPrograms(view) {
+        const height = view.getUint32(4, true), current = view.getUint32(8, true), count = view.getUint32(12, true)
+        programs?.parentElement.remove()
+        const bar = document.createElement("label")
+        bar.style.cssText = `display:flex; box-sizing:border-box; height:${height}px; padding:3px 6px; gap:8px; align-items:center;
+            background:#262626; color:#b8b8b8; font:12px/1 system-ui,sans-serif; user-select:none; -webkit-user-select:none`
+        programs = document.createElement("select")
+        programs.style.cssText = `flex:1; min-width:0; height:100%; margin:0; padding:0 6px; border:1px solid #4a4a4a; border-radius:3px;
+            background:#1a1a1a; color:#e4e4e4; font:inherit; color-scheme:dark`
+        for (let i = 0, at = 16; i < count; i++) {
+            const length = view.getUint16(at, true)
+            programs.append(new Option(new TextDecoder().decode(new Uint8Array(view.buffer, at + 2, length)), i))
+            at += 2 + length
+        }
+        programs.selectedIndex = current
+        programs.addEventListener("change", () => {
+            const frame = (type, size) => {
+                const bytes = new Uint8Array(size), v = new DataView(bytes.buffer)
+                bytes[0] = type
+                v.setUint32(4, PROGRAM_ID, true)
+                return [bytes, v]
+            }
+            const [begin] = frame(4, 9), [value, v] = frame(3, 16), [end] = frame(4, 9)
+            begin[8] = 1
+            v.setFloat64(8, programs.selectedIndex, true)
+            for (const bytes of [begin, value, end]) toHost(bytes)
+        })
+        bar.append("Program", programs)
+        canvas.before(bar)
+    }
+
     let lastFrameSent = 0
     function sendFrame(time) {
         if (!running || frameInFlight) return
@@ -170,6 +204,12 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
     // Protocol frames from the host (relayed DSP side)
     window.addEventListener("message", event => {
         if (event.source !== window.parent || !(event.data instanceof ArrayBuffer)) return
+        const view = new DataView(event.data), type = event.data.byteLength >= 16 ? view.getUint8(0) : 0
+        if (type === 12) return showPrograms(view)
+        if (type === 3 && programs && view.getUint32(4, true) === PROGRAM_ID) {
+            programs.selectedIndex = view.getFloat64(8, true)
+            return
+        }
         if (running) post({type: "receive", bytes: event.data}, [event.data])
         else pendingFromHost.push(event.data)
     })
