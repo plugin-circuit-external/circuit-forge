@@ -83,6 +83,7 @@ std::string pluginId; // empty: the first one
 bool flushRequested = false, callbackRequested = false, sizeRequested = false;
 double requestedWidth = 0.0, requestedHeight = 0.0; // by the framework, which may tell the plugin only after the resize
 double settledAt = 0.0, nextLook = 0.0;
+int inputWaiting = 0; // pictures until the editor has surely handled the user's last input
 
 std::unordered_map<clap_id, double> known; // what the module has
 std::unordered_set<clap_id> held;          // by the user
@@ -93,7 +94,6 @@ std::vector<clap_event_param_value_t> forPlugin;
 std::unordered_set<clap_id> toldQuietly; // the module has the value, the host has not
 bool stateChanged = false;               // more than values
 bool wasIgnored = false;                 // such a change while a state settled
-int inputWaiting = 0;                    // pictures until the editor has surely handled the user's last input
 #endif
 
 void setInPlugin (clap_id id, double value)
@@ -327,12 +327,11 @@ void loadState (const uint8_t* data, size_t size)
 #if WCLAP_RUST
     toldQuietly.clear();
     stateChanged = wasIgnored = false;
-    // A click the editor hasn't handled yet changes this state: it is the user's doing, not a part of loading
-    settledAt = inputWaiting > 0 ? 0.0 : emscripten_get_now() + 300.0;
 #else
     lookAtFields (false);
-    settledAt = emscripten_get_now() + 300.0;
 #endif
+    // A click the editor hasn't handled yet changes this state: it is the user's doing, not a part of loading
+    settledAt = inputWaiting > 0 ? 0.0 : emscripten_get_now() + 300.0;
 }
 
 void reportSize()
@@ -464,9 +463,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_from_module (const uint8_t* data, size_t siz
 EMSCRIPTEN_KEEPALIVE void wclap_nih_user_input()
 {
     settledAt = 0.0;
-#if WCLAP_RUST
-    inputWaiting = 3; // iced takes it with the next picture, and its commands can need another one
-#endif
+    inputWaiting = 3; // it is taken with the next picture, and iced's commands can need another one
 }
 
 /** For every picture, and now and then while the page is hidden. */
@@ -486,8 +483,8 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_idle()
     if (std::exchange (callbackRequested, false))
         plugin->on_main_thread (plugin);
     tellChanges();
-    inputWaiting = std::max (0, inputWaiting - 1);
 #endif
+    inputWaiting = std::max (0, inputWaiting - 1);
     if (std::exchange (sizeRequested, false))
         reportSize();
 
