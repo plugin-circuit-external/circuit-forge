@@ -1960,11 +1960,11 @@ license = "AGPL-3.0"
 framework = "juce-cmake"
 type = "note-effect"
 wave = "2"
-status = "candidate"
+status = "blocked"
 stars = 15
 release = "v0.3.0"
 commit = "266c9d5ccc"
-note = "microtonal step sequencer"
+note = "left out by the user on 2026-12-27: its submodule MicrotonalStepSequencer has no licence file at the pinned commit; ported and reviewed, not released"
 
 [[plugin]]
 name = "SolidFuel Arp"
