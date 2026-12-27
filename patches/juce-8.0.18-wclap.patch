@@ -394,3 +394,36 @@ index ec78209..e0db886 100644
              state = State::initialised;
              return;
          }
+diff --git a/modules/juce_audio_basics/mpe/juce_MPEInstrument.cpp b/modules/juce_audio_basics/mpe/juce_MPEInstrument.cpp
+--- a/modules/juce_audio_basics/mpe/juce_MPEInstrument.cpp
++++ b/modules/juce_audio_basics/mpe/juce_MPEInstrument.cpp
+@@ -50,6 +50,8 @@ namespace
+ //==============================================================================
+ MPEInstrument::MPEInstrument() noexcept
+ {
++    notes.ensureStorageAllocated (128); // WCLAP
++
+     mpeInstrumentFill (lastPressureLowerBitReceivedOnChannel, noLSBValueReceived);
+     mpeInstrumentFill (lastTimbreLowerBitReceivedOnChannel, noLSBValueReceived);
+     mpeInstrumentFill (isMemberChannelSustained, false);
+@@ -862,7 +864,7 @@ void MPEInstrument::releaseAllNotes()
+         listeners.call ([&] (Listener& l) { l.noteReleased (note); });
+     }
+ 
+-    notes.clear();
++    notes.clearQuick(); // WCLAP: keeps the memory
+ }
+ 
+ //==============================================================================
+diff --git a/modules/juce_audio_basics/mpe/juce_MPEInstrument.h b/modules/juce_audio_basics/mpe/juce_MPEInstrument.h
+--- a/modules/juce_audio_basics/mpe/juce_MPEInstrument.h
++++ b/modules/juce_audio_basics/mpe/juce_MPEInstrument.h
+@@ -373,7 +373,7 @@ protected:
+ 
+ private:
+     //==============================================================================
+-    Array<MPENote> notes;
++    Array<MPENote, DummyCriticalSection, 128> notes; // WCLAP: keys come on the audio thread, no memory for each
+     MPEZoneLayout zoneLayout;
+     ListenerList<Listener> listeners;
+ 
