@@ -239,6 +239,7 @@ private:
 
     // audio thread
     const clap_output_events_t* outEvents = nullptr;
+    double sampleRate = 48000.0, framesSinceOutputs = 0.0;
     const float* inputs[DISTRHO_PLUGIN_NUM_INPUTS + 1] {};
     float* outputs[DISTRHO_PLUGIN_NUM_OUTPUTS + 1] {};
 #if DISTRHO_PLUGIN_WANT_MIDI_INPUT
@@ -517,6 +518,7 @@ PluginClap::PluginClap (const clap_host_t* h) : host (h)
     {
         auto& s = self (p);
         s.exporter->setSampleRate (rate, true);
+        s.sampleRate = rate;
         s.exporter->setBufferSize (maxFrames, true);
         s.exporter->activate();
 #if DISTRHO_PLUGIN_WANT_LATENCY
@@ -887,6 +889,13 @@ void PluginClap::exchangeEvents (const clap_output_events_t* events, uint32_t la
         push (event.header);
     }
 
+    // Values the plugin reports, such as meters, can change with every block: the page of a slow computer would fall behind with
+    // thousands of them. 30 times a second is enough
+    framesSinceOutputs += hasRun ? lastFrame + 1 : 0;
+    const auto outputsAreDue = ! hasRun || framesSinceOutputs >= sampleRate / 30;
+    if (outputsAreDue)
+        framesSinceOutputs = 0;
+
     const auto anyRequested = anyForHost.exchange (false);
     for (uint32_t i = 0; i < numParameters; ++i)
     {
@@ -908,7 +917,7 @@ void PluginClap::exchangeEvents (const clap_output_events_t* events, uint32_t la
             pushValue (i, def);
             continue;
         }
-        if (d_isEqual (value, p.lastOutput))
+        if (! outputsAreDue || d_isEqual (value, p.lastOutput))
             continue;
         p.lastOutput = value;
         p.tellPage = true;
