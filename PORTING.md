@@ -18,7 +18,8 @@ For whoever ports the next one, person or agent. One port at a time, from start 
 4. **Fork, commit, push.** The fork is public, in `plugin-circuit-external`. Commit on `wclap`, one sentence, and push only
    that branch, only to our fork. Make `wclap` its default branch and switch its issues off. CI builds and checks it, see below. The same by hand: `scripts/build-port.sh ../<name>`,
    `scripts/check-port.sh build/bundles/<name>.wclap` (with `WCLAP_BRIDGE` if our bridge isn't beside the kit, also for `port-metadata.sh`). Never open a pull request or an issue at the original: a person does.
-5. **Look at the editor.** Required before a release: put the screenshots of the check (artifact `checks`, or
+5. **No editor, or only JUCE's generic one?** Call `circuit_forge_page()` for the module's target: [docs/page.md](docs/page.md).
+   **Look at the editor.** Required before a release: put the screenshots of the check (artifact `checks`, or
    `build/checks/<name>/`) beside a picture of the original, from its website, manual or README, and go through it part by
    part. Every knob, image, text and meter has to be there. The check itself doesn't notice missing knobs. Write down in the
    notes which picture it was. If there is none, build the unchanged original natively and let its editor draw itself with

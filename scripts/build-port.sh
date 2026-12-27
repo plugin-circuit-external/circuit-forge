@@ -18,7 +18,10 @@ rm -rf "$bundle" && mkdir -p "$bundle"
 
 if grep -Eq '^ *circuit_forge_nih_(module|editor)\(' "$port/wclap/CMakeLists.txt"; then "$forge/scripts/fetch-rust.sh"; fi
 
-merge() { cp -R "$1"/*.wclap/. "$bundle/"; }
+merge() { # a port with several bundles may have an editor for some and circuit_forge_page() for the others
+    local built
+    for built in "$1"/*.wclap; do if [ -d "$built" ]; then cp -R "$built/." "$bundle/"; fi; done
+}
 
 if [ -x "$port/wclap/module.sh" ]; then
     "$port/wclap/module.sh" "$build-module" "$bundle"

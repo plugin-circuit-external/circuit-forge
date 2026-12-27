@@ -190,6 +190,7 @@ RUNTIME = {
                    "files": [TOOLS / "emsdk-7.0.0/upstream/emscripten/LICENSE"]},
 }
 # Folders of the toolchain whose licence a file name or a search doesn't give
+PAGE_FONT = FORGE / "modules/wclap_page/font"
 KNOWN = {
     TOOLS / "juce-8.0.18": {"name": "JUCE", "license": "AGPL-3.0-only", "url": "https://github.com/juce-framework/JUCE", "revision": "8.0.18", "copyright": ["Copyright (c) Raw Material Software Limited"],
                             "note": "also available under a commercial licence, https://juce.com"},
@@ -204,6 +205,7 @@ KNOWN = {
     TOOLS / "clap-1.2.10": {"name": "CLAP", "url": "https://github.com/free-audio/clap", "revision": "1.2.10"},
     TOOLS / "fonts": {"name": "DejaVu Sans", "kind": "font", "license": "Bitstream-Vera AND LicenseRef-Public-Domain", "url": "https://dejavu-fonts.github.io",
                       "revision": "2.37"},
+    PAGE_FONT: {"name": "Barlow Semi Condensed", "kind": "font", "license": "OFL-1.1", "url": "https://github.com/jpt/barlow"},
 }
 
 
@@ -248,6 +250,8 @@ def main():
             entry["used"] = True
         elif LICENCE_FILE.search(path.name) or any(inside(path, o) for o in own):
             continue
+        elif inside(path, PAGE_FONT):
+            folders.setdefault(PAGE_FONT, set()).add(path)
         elif path.suffix.lower() in MEDIA and not inside(path, TOOLS):
             unknown.add(f"{path if MEDIA[path.suffix.lower()] == 'font' else path.parent}: whose {MEDIA[path.suffix.lower()]}, under which licence?")
         elif inside(path, TOOLS):

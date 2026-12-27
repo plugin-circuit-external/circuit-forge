@@ -22,6 +22,7 @@ checkout in `../wclap-bridge` (or `WCLAP_BRIDGE`) and uses Playwright's browsers
 | `modules/wclap_juce/` | JUCE `AudioProcessor` to CLAP, and JUCE editors in a web page, with OpenGL on WebGL 2: [docs/juce-opengl.md](docs/juce-opengl.md) |
 | `modules/wclap_dpf/` | DPF `Plugin` to CLAP, and DPF editors (DGL, NanoVG) on WebGL in a web page: [docs/dpf.md](docs/dpf.md) |
 | `modules/wclap_nih/` | NIH-plug plugins (Rust) to CLAP, and their VIZIA or egui editors on WebGL in a web page: [docs/nih-plug.md](docs/nih-plug.md) |
+| `modules/wclap_page/` | an interface for plugins that have none, with a live view of sound or MIDI, for any CLAP plugin: [docs/page.md](docs/page.md) |
 | `modules/wclap_iplug/` | iPlug2 plugins to CLAP, and their IGraphics editors (NanoVG) on WebGL in a web page: [docs/iplug2.md](docs/iplug2.md) |
 | `patches/` | JUCE 8.0.18, DPF, and the crates of NIH-plug, VIZIA and egui (`rust/`) for WebAssembly |
 | `docs/` | OpenGL editors in JUCE, DPF, NIH-plug, iPlug2, very large plugins |

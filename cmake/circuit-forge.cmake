@@ -74,6 +74,22 @@ function(circuit_forge_editor target)
         "${CIRCUIT_FORGE_ROOT}/modules/wclap_juce/page/webclap-ui-worker.js" "${ARG_PAGE}" "${ARG_BUNDLE}/ui" VERBATIM)
 endfunction()
 
+# circuit_forge_page(<target> BUNDLE <dir>): the kit's own interface for a plugin that has none, as <dir>/ui (docs/page.md). For
+# the module's target. The plugin's clap_entry gets another name, page.cpp puts its layer around it.
+function(circuit_forge_page target)
+    cmake_parse_arguments(ARG "" "BUNDLE" "" ${ARGN})
+    set(dir "${CIRCUIT_FORGE_ROOT}/modules/wclap_page")
+    set(files "${dir}/index.html" "${dir}/font/barlow-semi-condensed-latin-500-normal.woff2"
+        "${dir}/font/barlow-semi-condensed-latin-600-normal.woff2")
+    target_sources(${target} PRIVATE "${dir}/page.cpp")
+    target_include_directories(${target} PRIVATE "${CIRCUIT_FORGE_CLAP}")
+    target_compile_definitions(${target} PRIVATE clap_entry=circuit_forge_wrapped_entry)
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${files})
+    add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${ARG_BUNDLE}/ui"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${files} "${ARG_BUNDLE}/ui" VERBATIM)
+endfunction()
+
 # circuit_forge_binary_data(<out var> <namespace> <file>...): JUCE-style BinaryData without juceaide
 function(circuit_forge_binary_data out namespace)
     set(dir "${CMAKE_CURRENT_BINARY_DIR}/generated")
