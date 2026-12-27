@@ -12,6 +12,8 @@ import subprocess
 import tomllib
 from pathlib import Path
 
+from nih_crates import WITHOUT_BROWSER
+
 FORGE = Path(__file__).resolve().parent.parent
 LICENCE_FILE = re.compile(r"licen[sc]e|^copying|^unlicense|^copyright", re.I)
 TEMPLATES = {"MIT": "MIT.txt", "ISC": "ISC.txt", "Apache-2.0": "Apache-2.0.txt", "MPL-2.0": "MPL-2.0.txt", "BSD-3-Clause": "BSD-3-Clause.txt"}
@@ -33,7 +35,7 @@ def linked_crates(build):
     rust = build / "rust"
     command = json.loads((rust / "cargo.json").read_text())
     data = json.loads(subprocess.run([*command["cargo"], "metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform",
-                                      command["target"], "--manifest-path", str(rust / "port/Cargo.toml")], capture_output=True, text=True, check=True).stdout)
+                                      command["target"], "--features", command["features"], "--manifest-path", str(rust / "port/Cargo.toml")], capture_output=True, text=True, check=True).stdout)
     packages = {package["id"]: package for package in data["packages"]}
     nodes = {node["id"]: node for node in data["resolve"]["nodes"]}
     root, found, waiting = data["resolve"]["root"], {}, [data["resolve"]["root"]]
@@ -73,7 +75,10 @@ def licence_text(package, folder, limit, licence):
 def is_patched(repository, folder):
     """Whether one of the patches for a repository, or crate, changes something in this crate of it"""
     below = f"{folder.relative_to(repository)}/" if folder != repository else ""
-    for patch in (FORGE / "patches/rust").glob(f"{re.sub(r'-[0-9a-f]{8}$', '', repository.name)}*.patch"):
+    name = re.sub(r"-[0-9a-f]{8}$", "", repository.name)
+    if name in WITHOUT_BROWSER:
+        return True
+    for patch in (FORGE / "patches/rust").glob(f"{name}*.patch"):
         if any(file.startswith(below) for file in re.findall(r"^\+\+\+ b/(\S+)", patch.read_text(), re.M)):
             return True
     return False
@@ -122,9 +127,10 @@ def standard_library(toolchain):
     return f"{plain}\n\n{(FORGE / 'licenses/MIT.txt').read_text().strip()}"
 
 
-def components(builds, port, bundle, declared, copyrights):
+def components(builds, port, bundle, declared, copyrights, notice):
     """(components, problems). `declared` are the [[component]] entries of wclap/port.toml: one with crates = ["name"] corrects or
-    completes what is known about a crate, one with files = ["name.ttf"] says whose font or picture of a crate this is."""
+    completes what is known about a crate (its `notice` is the text for one without a licence file), one with files = ["name.ttf"]
+    says whose font or picture of a crate this is."""
     builds = [build for build in builds if (build / "rust/cargo.json").is_file()]
     if not builds:
         return [], []
@@ -162,6 +168,8 @@ def components(builds, port, bundle, declared, copyrights):
             repository = re.search(r"/git/checkouts/[^/]+/[^/]+", str(folder))
             limit = crates / folder.relative_to(crates).parts[0] if patched else Path(str(folder)[:repository.end()]) if repository else folder
             text, note = licence_text(package, folder, limit, licence)
+            if origin.get("notice"):
+                text, note = "\n\n".join(origin.get("copyright", []) + [notice(port, file) for file in origin["notice"]]), ""
             if not licence or not text:
                 problems.append(f"crate {package['name']} {package['version']}: no licence ([[component]] with crates = [\"{package['name']}\"])")
             url = REPOSITORIES.get(package["name"]) or web_url(re.sub(r"^git\+([^?#]+).*", r"\1", source) if source.startswith("git+") else package["repository"])

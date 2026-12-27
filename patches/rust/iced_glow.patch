@@ -1,0 +1,415 @@
+diff --git a/src/lib.rs b/src/lib.rs
+index 4614abf..00feaf1 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -30,6 +30,8 @@ mod program;
+ mod quad;
+ mod text;
+ mod triangle;
++#[cfg(target_os = "emscripten")]
++mod web;
+ 
+ pub mod settings;
+ pub mod window;
+diff --git a/src/triangle.rs b/src/triangle.rs
+index 42c8845..8fe8aec 100644
+--- a/src/triangle.rs
++++ b/src/triangle.rs
+@@ -65,6 +65,7 @@ impl Pipeline {
+         let _ = info_span!("Glow::Triangle", "DRAW").enter();
+ 
+         unsafe {
++            #[cfg(not(target_os = "emscripten"))]
+             gl.enable(glow::MULTISAMPLE);
+             gl.enable(glow::SCISSOR_TEST);
+         }
+@@ -170,6 +171,7 @@ impl Pipeline {
+                         self.solid.uniforms.transform = transform;
+                     }
+ 
++                    #[cfg(not(target_os = "emscripten"))]
+                     gl.draw_elements_base_vertex(
+                         glow::TRIANGLES,
+                         indices.len() as i32,
+@@ -177,6 +179,17 @@ impl Pipeline {
+                         (last_index * std::mem::size_of::<u32>()) as i32,
+                         last_solid_vertex as i32,
+                     );
++                    #[cfg(target_os = "emscripten")]
++                    {
++                        self.solid.vertices.bind(gl, 0);
++                        draw_from_vertex::<ColoredVertex2D>(
++                            gl,
++                            &[(0, 2, 0), (1, 4, 4 * 2)],
++                            last_solid_vertex,
++                            indices.len(),
++                            last_index,
++                        );
++                    }
+ 
+                     last_solid_vertex += buffers.vertices.len();
+                 },
+@@ -260,6 +273,7 @@ impl Pipeline {
+                         self.gradient.uniforms.gradient = (*gradient).clone();
+                     }
+ 
++                    #[cfg(not(target_os = "emscripten"))]
+                     gl.draw_elements_base_vertex(
+                         glow::TRIANGLES,
+                         indices.len() as i32,
+@@ -267,6 +281,17 @@ impl Pipeline {
+                         (last_index * std::mem::size_of::<u32>()) as i32,
+                         last_gradient_vertex as i32,
+                     );
++                    #[cfg(target_os = "emscripten")]
++                    {
++                        self.gradient.vertices.bind(gl, 0);
++                        draw_from_vertex::<Vertex2D>(
++                            gl,
++                            &[(0, 2, 0)],
++                            last_gradient_vertex,
++                            indices.len(),
++                            last_index,
++                        );
++                    }
+ 
+                     last_gradient_vertex += buffers.vertices.len();
+                 },
+@@ -278,11 +303,30 @@ impl Pipeline {
+         unsafe {
+             gl.bind_vertex_array(None);
+             gl.disable(glow::SCISSOR_TEST);
++            #[cfg(not(target_os = "emscripten"))]
+             gl.disable(glow::MULTISAMPLE);
+         }
+     }
+ }
+ 
++/// WebGL has no `glDrawElementsBaseVertex()`: the attributes (index, floats, offset) of the vertex array start at that vertex instead.
++#[cfg(target_os = "emscripten")]
++unsafe fn draw_from_vertex<T>(
++    gl: &glow::Context,
++    attributes: &[(u32, i32, usize)],
++    first_vertex: usize,
++    index_count: usize,
++    first_index: usize,
++) {
++    let stride = std::mem::size_of::<T>();
++    for (index, floats, offset) in attributes {
++        let offset = (first_vertex * stride + offset) as i32;
++        gl.vertex_attrib_pointer_f32(*index, *floats, glow::FLOAT, false, stride as i32, offset);
++    }
++    let offset = (first_index * std::mem::size_of::<u32>()) as i32;
++    gl.draw_elements(glow::TRIANGLES, index_count as i32, glow::UNSIGNED_INT, offset);
++}
++
+ #[derive(Debug)]
+ pub struct Buffer<T> {
+     raw: <glow::Context as HasContext>::Buffer,
+diff --git a/src/web.rs b/src/web.rs
+new file mode 100644
+index 0000000..2ec09bf
+--- /dev/null
++++ b/src/web.rs
+@@ -0,0 +1,220 @@
++//! A picture in a web page. WebGL 2 has no `GL_FRAMEBUFFER_SRGB`, which this crate counts on: it gives the GPU linear colours, to be
++//! blended as such and turned into sRGB by the framebuffer. A framebuffer object with an sRGB format does that in WebGL, too, so
++//! the picture is drawn into one, with the multisampling that has been asked for, and then copied to the canvas.
++//!
++//! A canvas keeps its picture until something is drawn. So a picture that is the same as the last one isn't drawn at all: many
++//! editors ask for one each time the screen is refreshed.
++
++use glow::HasContext;
++use iced_graphics::layer::{Layer, Mesh};
++use iced_graphics::{Color, Primitive, Rectangle, Size, Viewport};
++
++const VERTEX: &str = "#version 300 es
++void main() {
++    gl_Position = vec4(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0, 0.0, 1.0);
++}";
++
++// Sampling has turned sRGB into linear values
++const FRAGMENT: &str = "#version 300 es
++precision highp float;
++uniform sampler2D picture;
++out vec4 color;
++void main() {
++    vec3 linear = texelFetch(picture, ivec2(gl_FragCoord.xy), 0).rgb;
++    vec3 curve = 1.055 * pow(linear, vec3(1.0 / 2.4)) - 0.055;
++    color = vec4(mix(linear * 12.92, curve, step(0.0031308, linear)), 1.0);
++}";
++
++pub struct Surface {
++    last: Option<u64>,
++    samples: i32,
++    size: Size<u32>,
++    program: glow::Program,
++    drawn: glow::Framebuffer,
++    drawn_colors: glow::Renderbuffer,
++    resolved: glow::Framebuffer,
++    texture: glow::Texture,
++}
++
++impl Surface {
++    pub unsafe fn new(gl: &glow::Context, samples: u32) -> Self {
++        let program = gl.create_program().expect("Create program");
++        for (stage, source) in [(glow::VERTEX_SHADER, VERTEX), (glow::FRAGMENT_SHADER, FRAGMENT)] {
++            let shader = gl.create_shader(stage).expect("Create shader");
++            gl.shader_source(shader, source);
++            gl.compile_shader(shader);
++            gl.attach_shader(program, shader);
++            gl.delete_shader(shader);
++        }
++        gl.link_program(program);
++        assert!(gl.get_program_link_status(program), "{}", gl.get_program_info_log(program));
++
++        Self {
++            last: None,
++            samples: (samples as i32).min(gl.get_parameter_i32(glow::MAX_SAMPLES)),
++            size: Size::new(0, 0),
++            program,
++            drawn: gl.create_framebuffer().expect("Create framebuffer"),
++            drawn_colors: gl.create_renderbuffer().expect("Create renderbuffer"),
++            resolved: gl.create_framebuffer().expect("Create framebuffer"),
++            texture: gl.create_texture().expect("Create texture"),
++        }
++    }
++
++    /// Whether this isn't the picture that is on the canvas.
++    pub fn is_new<T: AsRef<str>>(
++        &mut self,
++        primitives: &[Primitive],
++        viewport: &Viewport,
++        background: Color,
++        overlay: &[T],
++    ) -> bool {
++        let mut hash = Hash(0);
++        let size = viewport.physical_size();
++        hash.bytes(bytemuck::bytes_of(&[size.width, size.height]));
++        hash.floats(&[viewport.scale_factor() as f32]);
++        hash.floats(&background.into_linear());
++        for line in overlay {
++            hash.bytes(line.as_ref().as_bytes());
++        }
++
++        for layer in Layer::generate(primitives, viewport) {
++            hash.rectangle(layer.bounds);
++            hash.bytes(bytemuck::cast_slice(&layer.quads));
++            for mesh in &layer.meshes {
++                hash.floats(&[mesh.origin().x, mesh.origin().y]);
++                hash.rectangle(mesh.clip_bounds());
++                hash.bytes(bytemuck::cast_slice(mesh.indices()));
++                match mesh {
++                    Mesh::Solid { buffers, .. } => hash.bytes(bytemuck::cast_slice(&buffers.vertices)),
++                    Mesh::Gradient { buffers, gradient, .. } => {
++                        hash.bytes(bytemuck::cast_slice(&buffers.vertices));
++                        hash.bytes(format!("{gradient:?}").as_bytes());
++                    }
++                }
++            }
++            for text in &layer.text {
++                hash.bytes(text.content.as_bytes());
++                hash.rectangle(text.bounds);
++                hash.floats(&text.color);
++                hash.floats(&[text.size]);
++                hash.word(text.horizontal_alignment as u64 * 4 + text.vertical_alignment as u64);
++                if let iced_graphics::Font::External { name, .. } = text.font {
++                    hash.bytes(name.as_bytes());
++                }
++            }
++            if !layer.images.is_empty() {
++                return true; // they may have changed behind their handles
++            }
++        }
++
++        self.last.replace(hash.0) != Some(hash.0)
++    }
++
++    unsafe fn resize(&mut self, gl: &glow::Context, size: Size<u32>) {
++        self.size = size;
++        let (width, height) = (size.width as i32, size.height as i32);
++
++        gl.bind_renderbuffer(glow::RENDERBUFFER, Some(self.drawn_colors));
++        gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, self.samples, glow::SRGB8_ALPHA8, width, height);
++        gl.bind_renderbuffer(glow::RENDERBUFFER, None);
++        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.drawn));
++        gl.framebuffer_renderbuffer(
++            glow::FRAMEBUFFER,
++            glow::COLOR_ATTACHMENT0,
++            glow::RENDERBUFFER,
++            Some(self.drawn_colors),
++        );
++
++        gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
++        gl.tex_image_2d(
++            glow::TEXTURE_2D,
++            0,
++            glow::SRGB8_ALPHA8 as i32,
++            width,
++            height,
++            0,
++            glow::RGBA,
++            glow::UNSIGNED_BYTE,
++            None,
++        );
++        for filter in [glow::TEXTURE_MIN_FILTER, glow::TEXTURE_MAG_FILTER] {
++            gl.tex_parameter_i32(glow::TEXTURE_2D, filter, glow::NEAREST as i32);
++        }
++        gl.bind_texture(glow::TEXTURE_2D, None);
++        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.resolved));
++        gl.framebuffer_texture_2d(
++            glow::FRAMEBUFFER,
++            glow::COLOR_ATTACHMENT0,
++            glow::TEXTURE_2D,
++            Some(self.texture),
++            0,
++        );
++    }
++
++    /// What is drawn after this goes into the framebuffer object.
++    pub unsafe fn begin(&mut self, gl: &glow::Context, size: Size<u32>) {
++        if (size.width, size.height) != (self.size.width, self.size.height) {
++            self.resize(gl, size);
++        }
++        gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.drawn));
++        gl.viewport(0, 0, size.width as i32, size.height as i32);
++    }
++
++    /// Shows it.
++    pub unsafe fn end(&self, gl: &glow::Context) {
++        let (width, height) = (self.size.width as i32, self.size.height as i32);
++        gl.disable(glow::SCISSOR_TEST);
++        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(self.drawn));
++        gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(self.resolved));
++        gl.blit_framebuffer(
++            0,
++            0,
++            width,
++            height,
++            0,
++            0,
++            width,
++            height,
++            glow::COLOR_BUFFER_BIT,
++            glow::NEAREST,
++        );
++
++        gl.bind_framebuffer(glow::FRAMEBUFFER, None);
++        gl.disable(glow::BLEND);
++        gl.use_program(Some(self.program));
++        gl.active_texture(glow::TEXTURE0);
++        gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
++        gl.draw_arrays(glow::TRIANGLES, 0, 3);
++        gl.bind_texture(glow::TEXTURE_2D, None);
++        gl.use_program(None);
++        gl.enable(glow::BLEND);
++    }
++}
++
++/// Quick, and good enough to tell one picture from the next.
++struct Hash(u64);
++
++impl Hash {
++    fn word(&mut self, word: u64) {
++        self.0 = (self.0.rotate_left(5) ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
++        self.0 ^= self.0 >> 32;
++    }
++
++    fn bytes(&mut self, bytes: &[u8]) {
++        self.word(bytes.len() as u64);
++        for bytes in bytes.chunks(8) {
++            let mut word = [0; 8];
++            word[..bytes.len()].copy_from_slice(bytes);
++            self.word(u64::from_le_bytes(word));
++        }
++    }
++
++    fn floats(&mut self, floats: &[f32]) {
++        self.bytes(bytemuck::cast_slice(floats));
++    }
++
++    fn rectangle(&mut self, r: Rectangle) {
++        self.floats(&[r.x, r.y, r.width, r.height]);
++    }
++}
+diff --git a/src/window/compositor.rs b/src/window/compositor.rs
+index 2075603..60eca96 100644
+--- a/src/window/compositor.rs
++++ b/src/window/compositor.rs
+@@ -11,6 +11,8 @@ use std::marker::PhantomData;
+ pub struct Compositor<Theme> {
+     gl: glow::Context,
+     theme: PhantomData<Theme>,
++    #[cfg(target_os = "emscripten")]
++    surface: crate::web::Surface,
+ }
+ 
+ impl<Theme> iced_graphics::window::GLCompositor for Compositor<Theme> {
+@@ -36,6 +38,7 @@ impl<Theme> iced_graphics::window::GLCompositor for Compositor<Theme> {
+         log::info!("Renderer: {}", renderer);
+ 
+         // Enable auto-conversion from/to sRGB
++        #[cfg(not(target_os = "emscripten"))]
+         gl.enable(glow::FRAMEBUFFER_SRGB);
+ 
+         // Enable alpha blending
+@@ -48,14 +51,20 @@ impl<Theme> iced_graphics::window::GLCompositor for Compositor<Theme> {
+         );
+ 
+         // Disable multisampling by default
++        #[cfg(not(target_os = "emscripten"))]
+         gl.disable(glow::MULTISAMPLE);
+ 
++        #[cfg(target_os = "emscripten")]
++        let surface = crate::web::Surface::new(&gl, Self::sample_count(&settings));
++
+         let renderer = Renderer::new(Backend::new(&gl, settings));
+ 
+         Ok((
+             Self {
+                 gl,
+                 theme: PhantomData,
++                #[cfg(target_os = "emscripten")]
++                surface,
+             },
+             renderer,
+         ))
+@@ -97,9 +106,27 @@ impl<Theme> iced_graphics::window::GLCompositor for Compositor<Theme> {
+     ) {
+         let gl = &self.gl;
+ 
++        #[cfg(target_os = "emscripten")]
++        {
++            let mut is_new = true;
++
++            renderer.with_primitives(|_, primitives| {
++                is_new = self
++                    .surface
++                    .is_new(primitives, viewport, color, overlay);
++            });
++
++            if !is_new {
++                return;
++            }
++        }
++
+         let [r, g, b, a] = color.into_linear();
+ 
+         unsafe {
++            #[cfg(target_os = "emscripten")]
++            self.surface.begin(gl, viewport.physical_size());
++
+             gl.clear_color(r, g, b, a);
+             gl.clear(glow::COLOR_BUFFER_BIT);
+         }
+@@ -107,5 +134,10 @@ impl<Theme> iced_graphics::window::GLCompositor for Compositor<Theme> {
+         renderer.with_primitives(|backend, primitive| {
+             backend.present(gl, primitive, viewport, overlay);
+         });
++
++        #[cfg(target_os = "emscripten")]
++        unsafe {
++            self.surface.end(gl);
++        }
+     }
+ }

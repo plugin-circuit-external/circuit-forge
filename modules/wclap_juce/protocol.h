@@ -61,7 +61,7 @@ namespace protocol
 
         // Only in modules/wclap_nih
         fields   = 48, // to the plugin: JSON of the persisted fields the editor changed
-        file     = 49, // both ways: rust/wclap_nih/src/files.rs
+        file     = 49, // both ways: rust/wclap_page/src/files.rs
         pluginId = 50  // to the page, before the snapshot: a bundle can have several plugins with one page
     };
 
@@ -74,6 +74,9 @@ namespace protocol
 
     /** Set on param/state frames the UI sends to seed a DSP side that has no values yet (empty snapshot). */
     constexpr uint8 flagSync = 1;
+
+    /** Only in modules/wclap_nih, on param to the plugin: the editor set the value without telling the host. */
+    constexpr uint8 flagQuiet = 2;
 
     struct Writer
     {

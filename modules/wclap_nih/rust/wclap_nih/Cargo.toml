@@ -8,6 +8,7 @@ description = "What a NIH-plug plugin and its editor in a web page exchange, see
 
 [dependencies]
 serde_json = "1.0"
+wclap_page = { path = "../wclap_page" }
 
 [target.'cfg(target_os = "wasi")'.dependencies]
 nih_plug = { path = "../nih_plug", default-features = false }

@@ -320,7 +320,7 @@ def main():
         text = "\n\n".join(file.read_text().strip() for file in RUNTIME[item]["files"])
         components.append({"name": item, "kind": "runtime", "copyright": copyrights(text), "text": text,
                            **{key: value for key, value in RUNTIME[item].items() if key != "files"}})
-    crates, problems = rust_metadata.components(builds, port, bundle, declared, copyrights)
+    crates, problems = rust_metadata.components(builds, port, bundle, declared, copyrights, notice)
     unknown.update(problems)
     components += crates
     for entry in declared:

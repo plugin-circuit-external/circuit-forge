@@ -2,7 +2,9 @@
 // and draws its real editor into the page's canvas. Its parameters follow the module's (plugin.cpp) and the other way
 // round. page/webclap-nih.js loads this program, passes the browser's events on and calls wclap_nih_idle() for every picture.
 //
-// rust/wclap_nih/src/page.rs has what the plugin's code can use. The window is patches/rust/baseview.patch.
+// With WCLAP_RUST=1 it does the same for a Rust plugin that brings its own CLAP (circuit-forge-rust.cmake, docs/rust-clap.md).
+//
+// rust/wclap_page/src/page.rs has what the plugin's code can use. The window is patches/rust/baseview.patch.
 
 #include "../wclap_juce/protocol.h"
 
@@ -20,13 +22,17 @@
 
 extern "C"
 {
+#if WCLAP_RUST
+const clap_plugin_entry_t* wclap_rust_clap_entry(); // export_plugin!() in the port
+#else
 const clap_plugin_entry_t* nih_plug_clap_entry();
+void wclap_nih_page_state (const uint8_t* state, size_t size, int tell); // rust/wclap_nih/src/page.rs
+#endif
 
-// rust/wclap_nih/src/page.rs
+// rust/wclap_page/src/page.rs
 void wclap_nih_receive (uint8_t type, const uint8_t* payload, size_t size);
 void wclap_nih_page_frame();
 void wclap_nih_page_send_files();
-void wclap_nih_page_state (const uint8_t* state, size_t size, int tell);
 
 // patches/rust/baseview.patch
 void baseview_web_idle();
@@ -41,7 +47,9 @@ extern "C"
 EM_JS (void, wclap_nih_js_open_link, (const char* link), { Module["page"].openLink (UTF8ToString (link)) });
 EM_JS (void, wclap_nih_js_download, (const char* name, const uint8_t* data, size_t size),
        { Module["page"].download (UTF8ToString (name), HEAPU8.slice (data, data + size)) });
-EM_JS (void, wclap_nih_js_ask_name, (const char* title, const char* initial), { Module["page"].askName (UTF8ToString (title), UTF8ToString (initial)) });
+EM_JS (void, wclap_nih_js_ask_name, (const char* title, const char* initial, const char* button),
+       { Module["page"].askName (UTF8ToString (title), UTF8ToString (initial), UTF8ToString (button)) });
+EM_JS (void, wclap_nih_js_pick_files, (const char* types, int several), { Module["page"].pickFiles (UTF8ToString (types), !!several) });
 EM_JS (void, baseview_web_set_cursor, (const char* name), { Module["canvas"].style.cursor = UTF8ToString (name) });
 EM_JS (void, baseview_web_copy, (const char* text), { Module["page"].copy (UTF8ToString (text)) });
 EM_JS (void, vizia_web_copy, (const char* text), { Module["page"].copy (UTF8ToString (text)) });
@@ -79,6 +87,12 @@ std::unordered_map<clap_id, double> known; // what the module has
 std::unordered_set<clap_id> held;          // by the user
 std::vector<clap_event_param_value_t> forPlugin;
 
+#if WCLAP_RUST
+// Any CLAP can change its values without an event: the program, a value while the user drags something. NIH-plug has other ways
+std::unordered_set<clap_id> toldQuietly; // the module has the value, the host has not
+bool stateChanged = false;               // more than values
+#endif
+
 void setInPlugin (clap_id id, double value)
 {
     clap_event_param_value_t event {};
@@ -91,10 +105,19 @@ void setInPlugin (clap_id id, double value)
 
 //==============================================================================
 const clap_host_params_t hostParams {
-    [] (const clap_host_t*, clap_param_rescan_flags) { flushRequested = true; },
+    [] (const clap_host_t*, [[maybe_unused]] clap_param_rescan_flags flags)
+    {
+        flushRequested = true;
+#if WCLAP_RUST
+        stateChanged |= (flags & (CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_ALL)) != 0;
+#endif
+    },
     [] (const clap_host_t*, clap_id, clap_param_clear_flags) {},
     [] (const clap_host_t*) { flushRequested = true; }
 };
+#if WCLAP_RUST
+const clap_host_state_t hostState { [] (const clap_host_t*) { stateChanged = true; } };
+#endif
 const clap_host_latency_t hostLatency { [] (const clap_host_t*) {} };
 const clap_host_thread_check_t hostThreadCheck { [] (const clap_host_t*) { return true; }, [] (const clap_host_t*) { return false; } };
 const clap_host_gui_t hostGui {
@@ -113,10 +136,13 @@ const clap_host_t host {
         if (std::strcmp (id, CLAP_EXT_GUI) == 0)          return &hostGui;
         if (std::strcmp (id, CLAP_EXT_LATENCY) == 0)      return &hostLatency;
         if (std::strcmp (id, CLAP_EXT_THREAD_CHECK) == 0) return &hostThreadCheck;
+#if WCLAP_RUST
+        if (std::strcmp (id, CLAP_EXT_STATE) == 0)        return &hostState;
+#endif
         return nullptr;
     },
     [] (const clap_host_t*) {},
-    [] (const clap_host_t*) {},
+    [] (const clap_host_t*) { flushRequested = true; }, // a process call would take the events along
     [] (const clap_host_t*) { callbackRequested = true; }
 };
 
@@ -138,7 +164,12 @@ void tellModule (const clap_event_header_t& header)
     {
         const auto& event = reinterpret_cast<const clap_event_param_value_t&> (header);
         const auto before = known.find (event.param_id);
-        if (before != known.end() && (float) before->second == (float) event.value)
+        auto isKnown = before != known.end() && (float) before->second == (float) event.value;
+#if WCLAP_RUST
+        if (toldQuietly.erase (event.param_id) != 0)
+            isKnown = false;
+#endif
+        if (isKnown)
             return;
         if (isSettling() && held.count (event.param_id) == 0)
         {
@@ -186,6 +217,10 @@ void exchangeValues()
             return true;
         } };
         params->flush (plugin, &in, &out);
+#if WCLAP_RUST
+        for (const auto& value : values) // what the plugin made of it isn't news
+            params->get_value (plugin, value.param_id, &known[value.param_id]);
+#endif
     }
 }
 
@@ -203,6 +238,47 @@ std::vector<uint8_t> saveState()
     return all;
 }
 
+void lookAtValues()
+{
+    for (uint32_t i = 0; i < params->count (plugin); ++i)
+    {
+        clap_param_info_t info {};
+        double value = 0.0;
+        if (params->get_info (plugin, i, &info) && params->get_value (plugin, info.id, &value))
+            known[info.id] = value; // no modulation here, so it is the value itself
+    }
+}
+
+#if WCLAP_RUST
+/** Sends what the plugin has changed without an event. A plugin's own reaction to a state isn't news. */
+void tellChanges()
+{
+    if (std::exchange (stateChanged, false) && ! isSettling())
+    {
+        protocol::Writer w (protocol::state);
+        const auto all = saveState();
+        w.put (all.data(), all.size());
+        send (w);
+        toldQuietly.clear();
+        lookAtValues();
+        return;
+    }
+    if (isSettling())
+        return;
+    for (auto& [id, value] : known)
+    {
+        double now = 0.0;
+        if (! params->get_value (plugin, id, &now) || (float) now == (float) value)
+            continue;
+        value = now;
+        toldQuietly.insert (id);
+        protocol::Writer w (protocol::param, protocol::flagQuiet);
+        w.u32 (id);
+        w.f64 (now);
+        send (w);
+    }
+}
+#else
 /** Fields of the state that aren't parameters, such as the editor's zoom, live in the page until they are told. */
 void lookAtFields (bool tell)
 {
@@ -210,6 +286,7 @@ void lookAtFields (bool tell)
     if (all.size() > 8) // NIH-plug: u64 length, JSON
         wclap_nih_page_state (all.data() + 8, all.size() - 8, tell);
 }
+#endif
 
 void loadState (const uint8_t* data, size_t size)
 {
@@ -229,14 +306,13 @@ void loadState (const uint8_t* data, size_t size)
     } };
     state->load (plugin, &stream);
 
-    for (uint32_t i = 0; i < params->count (plugin); ++i)
-    {
-        clap_param_info_t info {};
-        double value = 0.0;
-        if (params->get_info (plugin, i, &info) && params->get_value (plugin, info.id, &value))
-            known[info.id] = value; // no modulation here, so it is the value itself
-    }
+    lookAtValues();
+#if WCLAP_RUST
+    toldQuietly.clear();
+    stateChanged = false;
+#else
     lookAtFields (false);
+#endif
     settledAt = emscripten_get_now() + 300.0;
 }
 
@@ -255,8 +331,13 @@ void reportSize()
 
 bool createPlugin()
 {
-    nih_plug_clap_entry()->init ("/");
-    const auto* factory = static_cast<const clap_plugin_factory_t*> (nih_plug_clap_entry()->get_factory (CLAP_PLUGIN_FACTORY_ID));
+#if WCLAP_RUST
+    const auto* entry = wclap_rust_clap_entry();
+#else
+    const auto* entry = nih_plug_clap_entry();
+#endif
+    entry->init ("/");
+    const auto* factory = static_cast<const clap_plugin_factory_t*> (entry->get_factory (CLAP_PLUGIN_FACTORY_ID));
     if (pluginId.empty())
         pluginId = factory->get_plugin_descriptor (factory, 0)->id;
     plugin = factory->create_plugin (factory, &host, pluginId.c_str());
@@ -271,9 +352,18 @@ bool createPlugin()
 void createEditor()
 {
     clap_window_t window {};
-    window.api = CLAP_WINDOW_API_X11; // what NIH-plug expects of a Unix. The number means nothing
+    window.api = CLAP_WINDOW_API_X11; // what a plugin expects of a Unix. The number means nothing
     window.x11 = 1;
+#if WCLAP_RUST
+    if (! gui->create (plugin, window.api, false) || ! gui->set_parent (plugin, &window))
+    {
+        EM_ASM ({ throw new Error ("The editor can't be created") });
+        return;
+    }
+    gui->show (plugin); // some open their window only now, and not all say how it went
+#else
     gui->set_parent (plugin, &window);
+#endif
     reportSize();
     wclap_nih_js_created();
 }
@@ -366,13 +456,21 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_idle()
     baseview_web_idle();
     baseview_web_frame();
     exchangeValues();
+#if WCLAP_RUST
+    // It may say only now that it has changed, and a whole state goes out before single values
+    if (std::exchange (callbackRequested, false))
+        plugin->on_main_thread (plugin);
+    tellChanges();
+#endif
     if (std::exchange (sizeRequested, false))
         reportSize();
 
     if (const auto now = emscripten_get_now(); now >= nextLook)
     {
         nextLook = now + 250.0;
+#if ! WCLAP_RUST
         lookAtFields (true);
+#endif
         wclap_nih_page_send_files();
     }
 }

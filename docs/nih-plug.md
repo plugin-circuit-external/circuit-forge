@@ -4,8 +4,8 @@ NIH-plug plugins (Rust) build as WCLAPs with their own VIZIA or egui editor, whi
 [PORTING.md](../PORTING.md) first, this is only what is special about them.
 
 Tried with Polarity SC Dark (`plugin-circuit-external/polarity-sc-dark`) and Spectrata, both with a vendored NIH-plug and VIZIA
-`patched-2024-05-06`, and with MIDI Curves, a note effect with NIH-plug `28b149e` from git and egui 0.31, in Chromium, WebKit and Firefox on macOS. iced editors,
-plugins without an editor and polyphonic modulation are **untested**.
+`patched-2024-05-06`, and with MIDI Curves, a note effect with NIH-plug `28b149e` from git and egui 0.31, in Chromium, WebKit and Firefox on macOS. iced editors
+with NIH-plug, plugins without an editor and polyphonic modulation are **untested**.
 
 | Part | What it does |
 | --- | --- |
@@ -15,7 +15,7 @@ plugins without an editor and polyphonic modulation are **untested**.
 | `patches/rust/<name>.patch` | For nih_plug, nih_plug_vizia, vizia, baseview, femtovg, nih_plug_egui, egui-baseview |
 | `modules/wclap_nih/plugin.cpp` | Wraps NIH-plug's own CLAP in one with `clap.webview/3`: the page, messages, gestures |
 | `modules/wclap_nih/editor.cpp`, `page/` | The page's end: a second copy of the plugin, without audio, with the real editor |
-| `modules/wclap_nih/rust/wclap_nih` | For the port's Rust code: messages of its own, the user's files, dialogs, downloads |
+| `modules/wclap_nih/rust/wclap_nih` | For the port's Rust code: messages of its own, the user's files, dialogs, downloads. Most of it comes from `wclap_page` beside it, which plugins without NIH-plug use alone: [rust-clap.md](rust-clap.md) |
 | `modules/wclap_nih/rust/nih_plug_vizia` | `nih_plug_vizia` in both halves: the real one in the page, only `ViziaState` in the module |
 | `modules/wclap_nih/rust/nih_plug_egui` | The same for `nih_plug_egui` and `EguiState`. The package is `wclap_nih_egui` |
 | `modules/wclap_nih/rust/open` | the crate `open` for a page: a new tab |
@@ -40,7 +40,8 @@ plugin that takes them from git: `nih_crates.py` downloads the revision in its `
 
 `Cargo.toml` is the manifest for WebAssembly, a `staticlib` with the plugin's own `lib.rs`. `@PORT@` is the checkout, `@CRATES@` the folder
 with the patched crates. Leave out `standalone`, `vst3`, `assert_process_allocs` and what only desktops have (`rfd`, `directories`). Versions come
-from the original's `Cargo.lock`: the build stops if Cargo would choose another one.
+from the original's `Cargo.lock`: the build stops if Cargo would choose another one. `FEATURES` in `CMakeLists.txt` turns on features of this manifest,
+for each half its own.
 
 `src/` holds the port's Rust code. The plugin's `lib.rs` includes it with `#[path]`, only for WebAssembly:
 
@@ -61,7 +62,8 @@ an enum. Loading doesn't wait for `process()`, as in the original: a parameter r
 | `thread::spawn`, `sleep` or a wait in an editor's event | There is one thread and it must not wait: `page::every_frame()`. `cx.spawn` runs its closure at once |
 | `rfd::FileDialog` to save under a new name | `page::ask_file_name()`, which refuses illegal names and says when a file would be replaced |
 | `rfd::FileDialog` to export | `page::save_file()`, a download |
-| `rfd::FileDialog` to open | Not there yet |
+| `rfd::FileDialog` to open | `page::pick_files()`, right after a click: the browser's own dialog |
+| `tinyfiledialogs::input_box` | `page::ask_text()` |
 | `directories` | A folder in memory, kept by the module |
 | `triple_buffer`, atomics the audio thread fills | Fill them in `page.rs` from messages |
 | `nih_export_vst3!`, `impl Vst3Plugin` | `#[cfg(not(target_family = "wasm"))]` |

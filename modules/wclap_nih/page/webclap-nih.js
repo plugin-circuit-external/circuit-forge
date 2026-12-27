@@ -1,4 +1,4 @@
-// Page glue for NIH-plug editors (modules/wclap_nih): loads ui.js, relays protocol frames between it and the host, passes
+// Page glue for the editors of Rust plugins (modules/wclap_nih): loads ui.js, relays protocol frames between it and the host, passes
 // the browser's input on and draws. The page has:
 //
 //     <canvas id="canvas" tabindex="0"></canvas>
@@ -181,13 +181,13 @@ function startWebclapNih({onReady, onError} = {}) {
     canvas.addEventListener("focus", () => { if (ready) guarded(() => module._baseview_web_focus(1)) })
 
     //-- What the editor asks for -------------------------------------------------------------------------------------
-    // In place of a "save as" dialog. Files of the plugin are in the plugin's own folder, so there is only a name
-    const askName = (title, initial) => {
+    // A line of text. In place of a "save as" dialog, too: files of the plugin are in its own folder, so there is only a name
+    const askName = (title, initial, action) => {
         question && question.remove()
         const dialog = question = document.createElement("form")
         dialog.className = "webclap-dialog"
         dialog.innerHTML = `<div><label></label><input type="text" spellcheck="false" autocomplete="off" maxlength="200">
-            <p role="status"></p><button type="button">Cancel</button><button type="submit">Save</button></div>`
+            <p role="status"></p><button type="button">Cancel</button><button type="submit"></button></div>`
         const text = dialog.querySelector("input"), note = dialog.querySelector("p"), [cancel, save] = dialog.querySelectorAll("button")
         text.id = "webclap-name"
         dialog.querySelector("label").htmlFor = text.id
@@ -196,7 +196,7 @@ function startWebclapNih({onReady, onError} = {}) {
         const check = () => {
             const result = guarded(() => withStrings([text.value], p => module._wclap_nih_check_name(p)))
             save.disabled = result === 2
-            save.textContent = result === 1 ? "Replace" : "Save"
+            save.textContent = result === 1 ? "Replace" : action
             note.textContent = result === 1 ? "This name is taken." :
                 result === 2 && text.value.trim() ? "Names can't be this long, start or end with a dot or contain < > : \" / \\ | ? *" : ""
             return result
@@ -220,6 +220,29 @@ function startWebclapNih({onReady, onError} = {}) {
         text.focus()
         text.select()
     }
+    const pickFiles = (types, several) => {
+        const input = document.createElement("input")
+        input.type = "file"
+        input.accept = types
+        input.multiple = several
+        // A name of null: these were all
+        const done = files => guarded(() => {
+            module._wclap_nih_user_input()
+            for (const {name, bytes} of files) {
+                const p = module._malloc(bytes.length || 1)
+                module.HEAPU8.set(bytes, p)
+                withStrings([name], n => module._wclap_nih_picked_file(n, p, bytes.length))
+                module._free(p)
+            }
+            module._wclap_nih_picked_file(0, 0, 0)
+        })
+        input.addEventListener("cancel", () => done([]))
+        input.addEventListener("change", () => {
+            const read = [...input.files].map(async file => ({name: file.name, bytes: new Uint8Array(await file.arrayBuffer())}))
+            Promise.all(read).then(done, () => done([]))
+        })
+        input.click()
+    }
     const page = {
         send: bytes => window.parent.postMessage(bytes.buffer, "*", [bytes.buffer]),
         created: () => {
@@ -237,7 +260,8 @@ function startWebclapNih({onReady, onError} = {}) {
         },
         copy: text => navigator.clipboard && navigator.clipboard.writeText(text).catch(() => {}),
         // Not at once: the editor is still busy with the click that led here
-        askName: (title, initial) => setTimeout(() => askName(title, initial), 0)
+        askName: (title, initial, action) => setTimeout(() => askName(title, initial, action), 0),
+        pickFiles
     }
 
     // The editor can't rebuild its textures and shaders. The plugin's state is in the module, so the page starts over

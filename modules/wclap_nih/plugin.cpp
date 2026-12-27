@@ -6,7 +6,9 @@
 //   - what the host changes goes to the page,
 //   - values that aren't numbers, damaged states and missing audio ports don't get to the plugin.
 //
-// The Rust side of the page is rust/wclap_nih/src/module.rs. Threads: parameter changes go through a queue to the audio
+// With WCLAP_RUST=1 it does the same for a Rust plugin that brings its own CLAP (circuit-forge-rust.cmake, docs/rust-clap.md).
+//
+// The Rust side of the page is rust/wclap_page/src/module.rs. Threads: parameter changes go through a queue to the audio
 // thread, everything else happens on the main thread. Nothing here allocates, locks or waits on the audio thread.
 
 #include "../wclap_juce/protocol.h"
@@ -26,9 +28,19 @@
 
 extern "C"
 {
+#if WCLAP_RUST
+struct WclapRustPage;
+const clap_plugin_entry_t* wclap_rust_clap_entry(); // export_plugin!() in the port
+WclapRustPage* wclap_rust_page_new (const clap_plugin_t* plugin); // null: no editor
+void wclap_rust_page_size (const WclapRustPage* page, uint32_t* width, uint32_t* height);
+void wclap_rust_page_open (const WclapRustPage* page, struct WclapNihLink* link);
+void wclap_rust_page_close (void* session);
+void wclap_rust_page_free (WclapRustPage* page);
+#else
 const clap_plugin_entry_t* nih_plug_clap_entry(); // nih_export_clap!(), renamed by patches/rust/nih_plug.patch
+#endif
 
-// rust/wclap_nih/src/module.rs
+// rust/wclap_page/src/module.rs
 struct WclapNihLink
 {
     void* context;
@@ -47,6 +59,15 @@ namespace wclap_nih
 {
 namespace
 {
+const clap_plugin_entry_t& innerEntry()
+{
+#if WCLAP_RUST
+    return *wclap_rust_clap_entry();
+#else
+    return *nih_plug_clap_entry();
+#endif
+}
+
 namespace protocol = juce::webclap::protocol;
 
 /** One producer, one consumer, no locks. */
@@ -73,6 +94,10 @@ public:
         readIndex.store (r + 1, std::memory_order_release);
         return true;
     }
+
+    /** For discardOld(): the items pushed so far, and the ones taken out, both also after an overflow of size_t */
+    size_t numPushed() const { return writeIndex.load (std::memory_order_acquire); }
+    size_t numPopped() const { return readIndex.load (std::memory_order_relaxed); }
 
 private:
     std::array<T, capacity> items {};
@@ -142,6 +167,10 @@ public:
         if (timerId != CLAP_INVALID_ID)
             hostTimer->unregister_timer (host, timerId);
         inner->destroy (inner);
+#if WCLAP_RUST
+        if (page != nullptr)
+            wclap_rust_page_free (page);
+#endif
     }
 
     const clap_plugin_t* get() const { return inner != nullptr ? &plugin : nullptr; }
@@ -149,7 +178,7 @@ public:
 private:
     struct PageEvent
     {
-        enum Type { begin, value, end } type;
+        enum Type { begin, value, quietValue, end } type; // quiet: the host isn't told
         uint32_t index;
         double newValue;
     };
@@ -178,6 +207,15 @@ private:
     void runMainThread();
     bool receive (const void* data, size_t size);
     bool loadState (const clap_istream_t& stream);
+    bool loadState (const std::vector<uint8_t>& all, bool isFromPage);
+    bool hasEditor() const
+    {
+#if WCLAP_RUST
+        return page != nullptr;
+#else
+        return gui != nullptr;
+#endif
+    }
     void openPage();
     void closePage();
     void sendSnapshot();
@@ -231,7 +269,12 @@ private:
     const clap_host_timer_support_t* hostTimer = nullptr;
     const clap_plugin_params_t* params = nullptr;
     const clap_plugin_state_t* state = nullptr;
+#if WCLAP_RUST
+    WclapRustPage* page = nullptr;
+    bool isLoading = false;
+#else
     const clap_plugin_gui_t* gui = nullptr;
+#endif
 
     std::unique_ptr<Parameter[]> parameters;
     uint32_t numParameters = 0;
@@ -252,6 +295,8 @@ private:
     std::atomic<bool> pageOpen { false }; // written on the main thread
     /** What the user did just before a loaded state got to the page arrives after it: for a second the page hears of its own values */
     std::atomic<bool> echoToPage { false };
+    std::atomic<size_t> outdated { 0 };         // values of the page before this one are older than the state it sent
+    std::atomic<bool> snapshotWanted { false }; // the plugin itself changed its values
 
     // main thread
     std::vector<uint32_t> heldByPage; // clap ids
@@ -420,7 +465,7 @@ struct Extensions
         }
     };
 
-    // What NIH-plug gets
+    // What the plugin gets
     static constexpr clap_host_thread_check_t threadCheck {
         [] (const clap_host_t* p) { return pthread_equal (pthread_self(), fromHost (p).mainThread) != 0; },
         [] (const clap_host_t* p) { return pthread_equal (pthread_self(), fromHost (p).mainThread) == 0; }
@@ -434,8 +479,16 @@ struct Extensions
     static constexpr clap_host_params_t hostParams {
         [] (const clap_host_t* p, clap_param_rescan_flags flags)
         {
-            if (const auto* params = fromHost (p).hostParams)
-                params->rescan (fromHost (p).host, flags);
+            auto& s = fromHost (p);
+#if WCLAP_RUST
+            if ((flags & (CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_ALL)) != 0 && ! s.isLoading)
+            {
+                s.snapshotWanted = true;
+                s.requestPageUpdate();
+            }
+#endif
+            if (s.hostParams != nullptr)
+                s.hostParams->rescan (s.host, flags);
         },
         [] (const clap_host_t* p, clap_id id, clap_param_clear_flags flags)
         {
@@ -454,6 +507,14 @@ struct Extensions
         {
             if (const auto* latency = findHost<clap_host_latency_t> (p, CLAP_EXT_LATENCY))
                 latency->changed (fromHost (p).host);
+        }
+    };
+
+    static constexpr clap_host_state_t hostState {
+        [] (const clap_host_t* p)
+        {
+            if (const auto* state = fromHost (p).hostState)
+                state->mark_dirty (fromHost (p).host);
         }
     };
 
@@ -479,7 +540,13 @@ bool Wrapper::init()
 
     findInner (params, CLAP_EXT_PARAMS);
     findInner (state, CLAP_EXT_STATE);
+#if WCLAP_RUST
+    if (params == nullptr || state == nullptr)
+        return false;
+    page = wclap_rust_page_new (inner);
+#else
     findInner (gui, CLAP_EXT_GUI);
+#endif
 
     numParameters = params->count (inner);
     parameters = std::make_unique<Parameter[]> (numParameters);
@@ -493,11 +560,16 @@ bool Wrapper::init()
         byId.push_back (&parameters[i]);
     }
     std::sort (byId.begin(), byId.end(), [] (const Parameter* a, const Parameter* b) { return a->id < b->id; });
-    numInputs = std::min (maxPorts, Extensions::audioPorts.count (&plugin, true));
+    if (Extensions::find<clap_plugin_audio_ports_t> (&plugin, CLAP_EXT_AUDIO_PORTS) != nullptr)
+        numInputs = std::min (maxPorts, Extensions::audioPorts.count (&plugin, true));
 
-    if (gui != nullptr)
+    if (hasEditor())
     {
+#if WCLAP_RUST
+        wclap_rust_page_size (page, &width, &height);
+#else
         gui->get_size (inner, &width, &height);
+#endif
         if (hostTimer == nullptr || ! hostTimer->register_timer (host, 16, &timerId))
             timerId = CLAP_INVALID_ID; // process asks for on_main_thread instead
     }
@@ -508,13 +580,13 @@ const void* Wrapper::getExtension (const char* id) const
 {
     const auto is = [id] (const char* other) { return std::strcmp (id, other) == 0; };
 
-    if (is (CLAP_EXT_WEBVIEW))       return gui != nullptr ? &Extensions::webview : nullptr;
-    if (is (CLAP_EXT_TIMER_SUPPORT)) return gui != nullptr ? &Extensions::timer : nullptr;
+    if (is (CLAP_EXT_WEBVIEW))       return hasEditor() ? &Extensions::webview : nullptr;
+    if (is (CLAP_EXT_TIMER_SUPPORT)) return hasEditor() ? &Extensions::timer : nullptr;
+    if (is (CLAP_EXT_GUI))           return hasEditor() ? &Extensions::gui : nullptr;
     if (inner->get_extension (inner, id) == nullptr)
         return nullptr;
     if (is (CLAP_EXT_PARAMS))             return &Extensions::params;
     if (is (CLAP_EXT_STATE))              return &Extensions::state;
-    if (is (CLAP_EXT_GUI))                return &Extensions::gui;
     if (is (CLAP_EXT_AUDIO_PORTS))        return &Extensions::audioPorts;
     if (is (CLAP_EXT_AUDIO_PORTS_CONFIG)) return &Extensions::audioPortsConfig;
     if (is (CLAP_EXT_NOTE_PORTS))         return &Extensions::notePorts;
@@ -534,6 +606,9 @@ const void* Wrapper::getHostExtension (const char* id) const
     if (is (CLAP_EXT_PARAMS))       return &Extensions::hostParams;
     if (is (CLAP_EXT_LATENCY))      return &Extensions::hostLatency;
     if (is (CLAP_EXT_VOICE_INFO))   return &Extensions::hostVoiceInfo;
+#if WCLAP_RUST
+    if (is (CLAP_EXT_STATE))        return hostState != nullptr ? &Extensions::hostState : nullptr;
+#endif
     return nullptr; // clap.gui: sizes are the page's business
 }
 
@@ -579,10 +654,15 @@ const clap_event_header_t* Wrapper::checked (const clap_event_header_t* header)
 void Wrapper::prepareEvents (const clap_input_events_t* events)
 {
     numTaken = numTakenValues = 0;
+    const auto numOutdated = outdated.load (std::memory_order_acquire);
     while (numTaken < maxPageEvents && pageEvents.pop (taken[numTaken]))
     {
-        const auto& event = taken[numTaken++];
-        if (event.type != PageEvent::value)
+        const auto& event = taken[numTaken];
+        const auto isValue = event.type == PageEvent::value || event.type == PageEvent::quietValue;
+        if (isValue && (ptrdiff_t) (numOutdated - pageEvents.numPopped()) >= 0)
+            continue;
+        ++numTaken;
+        if (! isValue)
             continue;
         auto& value = takenValues[numTakenValues++];
         value = {};
@@ -622,6 +702,8 @@ void Wrapper::reportPageEvents (const clap_output_events_t* events, uint32_t fra
     for (uint32_t i = 0; i < numTaken; ++i)
     {
         const auto& e = taken[i];
+        if (e.type == PageEvent::quietValue)
+            continue;
         if (e.type == PageEvent::value)
         {
             clap_event_param_value_t event {};
@@ -677,6 +759,8 @@ void Wrapper::runMainThread()
 
     if (echoToPage && std::chrono::steady_clock::now() >= echoUntil)
         echoToPage = false;
+    if (snapshotWanted.exchange (false))
+        sendSnapshot();
     if (anyForPage.exchange (false))
         for (uint32_t i = 0; i < numParameters; ++i)
             if (parameters[i].tellPage.exchange (false))
@@ -711,10 +795,15 @@ void Wrapper::openPage()
         if (s.hostState != nullptr)
             s.hostState->mark_dirty (s.host);
     };
+    snapshotWanted = false;
+#if WCLAP_RUST
+    wclap_rust_page_open (page, &link);
+#else
     clap_window_t window {};
     window.api = CLAP_WINDOW_API_X11; // NIH-plug knows no other that fits: module.rs takes the number for a pointer
     window.x11 = (clap_xwnd) reinterpret_cast<uintptr_t> (&link);
     gui->set_parent (inner, &window);
+#endif
     pageOpen = link.session != nullptr;
 }
 
@@ -723,7 +812,11 @@ void Wrapper::closePage()
     pageOpen = false;
     endPageGestures();
     if (link.session != nullptr)
+#if WCLAP_RUST
+        wclap_rust_page_close (link.session);
+#else
         gui->destroy (inner);
+#endif
     link.session = nullptr;
 }
 
@@ -774,7 +867,17 @@ bool Wrapper::loadState (const clap_istream_t& stream)
             break;
         all.insert (all.end(), chunk.begin(), chunk.begin() + (ptrdiff_t) size);
     }
+    return loadState (all, false);
+}
 
+/** From the page: something the user changed there that isn't a parameter, such as the program. */
+bool Wrapper::loadState (const std::vector<uint8_t>& all, bool isFromPage)
+{
+#if WCLAP_RUST
+    if (isFromPage)
+        outdated.store (pageEvents.numPushed(), std::memory_order_release);
+    isLoading = true;
+#else
     // NIH-plug believes the length at the start and ends the module when there is no memory for it
     uint64_t length = 0;
     if (all.size() < sizeof (length))
@@ -782,6 +885,7 @@ bool Wrapper::loadState (const clap_istream_t& stream)
     std::memcpy (&length, all.data(), sizeof (length));
     if (length > all.size() - sizeof (length))
         return false;
+#endif
 
     struct Source
     {
@@ -798,11 +902,19 @@ bool Wrapper::loadState (const clap_istream_t& stream)
         return (int64_t) count;
     } };
     const auto loaded = state->load (inner, &checkedStream);
+#if WCLAP_RUST
+    isLoading = false;
+#endif
 
     // Also after a failure: some of it may be there
     if (hostParams != nullptr)
         hostParams->rescan (host, CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_TEXT);
-    if (link.session != nullptr)
+    if (isFromPage)
+    {
+        if (hostState != nullptr)
+            hostState->mark_dirty (host);
+    }
+    else if (link.session != nullptr)
     {
         echoUntil = std::chrono::steady_clock::now() + std::chrono::seconds (1);
         echoToPage = true;
@@ -816,7 +928,7 @@ bool Wrapper::receive (const void* data, size_t size)
 {
     protocol::Reader r (data, size);
     const auto type = r.get<uint8_t>();
-    r.get<uint8_t>();
+    const auto flags = r.get<uint8_t>();
     r.get<uint16_t>();
     if (! r.ok)
         return false;
@@ -837,14 +949,14 @@ bool Wrapper::receive (const void* data, size_t size)
         case protocol::gesture:
         {
             const auto id = r.get<uint32_t>();
-            PageEvent event { PageEvent::value, id, 0.0 };
+            PageEvent event { (flags & protocol::flagQuiet) != 0 ? PageEvent::quietValue : PageEvent::value, id, 0.0 };
             if (type == protocol::param)
                 event.newValue = r.get<double>();
             else
                 event.type = r.get<uint8_t>() != 0 ? PageEvent::begin : PageEvent::end;
             if (const auto* parameter = findParameter (id); r.ok && parameter != nullptr && ! isNan (event.newValue))
             {
-                if (event.type == PageEvent::value)
+                if (type == protocol::param)
                     event.newValue = std::clamp (event.newValue, parameter->min, parameter->max);
                 const auto held = std::find (heldByPage.begin(), heldByPage.end(), id);
                 if (event.type == PageEvent::begin && held == heldByPage.end())
@@ -857,6 +969,11 @@ bool Wrapper::receive (const void* data, size_t size)
                 hostParams->request_flush (host);
             break;
         }
+
+#if WCLAP_RUST
+        case protocol::state:
+            return loadState (std::vector<uint8_t> (r.p, r.end), true);
+#endif
 
         case protocol::resize:
         {
@@ -882,7 +999,7 @@ bool Wrapper::receive (const void* data, size_t size)
 //==============================================================================
 const clap_plugin_factory_t* getInnerFactory()
 {
-    return static_cast<const clap_plugin_factory_t*> (nih_plug_clap_entry()->get_factory (CLAP_PLUGIN_FACTORY_ID));
+    return static_cast<const clap_plugin_factory_t*> (innerEntry().get_factory (CLAP_PLUGIN_FACTORY_ID));
 }
 
 const clap_plugin_factory_t factory {
@@ -899,7 +1016,7 @@ const clap_plugin_factory_t factory {
 
 extern "C" const clap_plugin_entry_t clap_entry {
     CLAP_VERSION,
-    [] (const char* path) { return nih_plug_clap_entry()->init (path); },
-    [] { nih_plug_clap_entry()->deinit(); },
+    [] (const char* path) { return wclap_nih::innerEntry().init (path); },
+    [] { wclap_nih::innerEntry().deinit(); },
     [] (const char* id) -> const void* { return std::strcmp (id, CLAP_PLUGIN_FACTORY_ID) == 0 ? &wclap_nih::factory : nullptr; }
 };

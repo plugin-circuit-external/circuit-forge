@@ -1,0 +1,9 @@
+# Copied next to the plugin's crates by scripts/nih_crates.py
+[package]
+name = "wclap_page"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "What a Rust plugin and its editor in a web page exchange, see circuit-forge's docs/rust-clap.md"
+
+[dependencies]

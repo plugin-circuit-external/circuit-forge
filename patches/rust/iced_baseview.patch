@@ -1,0 +1,145 @@
+diff --git a/src/clipboard.rs b/src/clipboard.rs
+index 3a52d1f..969df3d 100644
+--- a/src/clipboard.rs
++++ b/src/clipboard.rs
+@@ -2,7 +2,11 @@
+ 
+ use std::cell::RefCell;
+ 
+-use copypasta::{ClipboardContext, ClipboardProvider};
++#[cfg(target_os = "emscripten")]
++use crate::web::ClipboardContext;
++#[cfg(not(target_os = "emscripten"))]
++use copypasta::ClipboardContext;
++use copypasta::ClipboardProvider;
+ 
+ use crate::command::{self, Command};
+ 
+@@ -17,7 +21,7 @@ pub struct Clipboard {
+ impl Default for Clipboard {
+     fn default() -> Self {
+         Self {
+-            clipboard: match copypasta::ClipboardContext::new() {
++            clipboard: match ClipboardContext::new() {
+                 Ok(clipboard) => Some(RefCell::new(clipboard)),
+                 Err(e) => {
+                     eprintln!("Failed to initialize clipboard: {}", e);
+diff --git a/src/lib.rs b/src/lib.rs
+index 2902cec..37fcd21 100644
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -29,6 +29,8 @@ mod application;
+ mod conversion;
+ mod error;
+ mod proxy;
++#[cfg(target_os = "emscripten")]
++mod web;
+ 
+ pub mod baseview {
+     #[cfg(feature = "glow")]
+@@ -50,7 +52,11 @@ pub mod executor {
+     ///   - `iced_futures::backend::native::thread_pool` otherwise.
+     ///
+     /// - On Wasm, it will use `iced_futures::backend::wasm::wasm_bindgen`.
++    #[cfg(not(target_os = "emscripten"))]
+     pub type Default = iced_futures::backend::default::Executor;
++    /// Between the pictures of a web page.
++    #[cfg(target_os = "emscripten")]
++    pub type Default = crate::web::Executor;
+ }
+ 
+ pub mod time {
+diff --git a/src/web.rs b/src/web.rs
+new file mode 100644
+index 0000000..23cd88b
+--- /dev/null
++++ b/src/web.rs
+@@ -0,0 +1,74 @@
++//! The clipboard and an executor for a web page.
++
++use std::cell::RefCell;
++use std::error::Error;
++use std::ffi::{c_char, CStr, CString};
++use std::future::Future;
++use std::pin::Pin;
++
++use copypasta::ClipboardProvider;
++use iced_futures::futures::task;
++
++type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync + 'static>>;
++
++extern "C" {
++    fn baseview_web_copy(text: *const c_char);
++}
++
++thread_local! {
++    static PASTED: RefCell<String> = const { RefCell::new(String::new()) };
++    static FUTURES: RefCell<Vec<Pin<Box<dyn Future<Output = ()>>>>> = const { RefCell::new(Vec::new()) };
++}
++
++/// A page may read the clipboard only when the user pastes: it calls this before it sends the key. The name is the one the
++/// page also uses for VIZIA.
++#[no_mangle]
++unsafe extern "C" fn vizia_web_paste(text: *const c_char) {
++    let text = CStr::from_ptr(text).to_string_lossy().into_owned();
++    PASTED.with(|pasted| *pasted.borrow_mut() = text);
++}
++
++pub struct ClipboardContext;
++
++impl ClipboardContext {
++    pub fn new() -> Result<Self> {
++        Ok(Self)
++    }
++}
++
++impl ClipboardProvider for ClipboardContext {
++    fn get_contents(&mut self) -> Result<String> {
++        Ok(PASTED.with(|pasted| pasted.borrow().clone()))
++    }
++
++    fn set_contents(&mut self, text: String) -> Result<()> {
++        let text = CString::new(text)?;
++        unsafe { baseview_web_copy(text.as_ptr()) };
++        PASTED.with(|pasted| *pasted.borrow_mut() = text.into_string().unwrap_or_default());
++        Ok(())
++    }
++}
++
++/// Runs the futures of commands between the pictures: a page has one thread, which must not wait. They get no waker but
++/// are asked again for each picture.
++#[derive(Debug)]
++pub struct Executor;
++
++impl iced_native::Executor for Executor {
++    fn new() -> std::result::Result<Self, std::io::Error> {
++        Ok(Self)
++    }
++
++    fn spawn(&self, future: impl Future<Output = ()> + iced_futures::MaybeSend + 'static) {
++        FUTURES.with(|futures| futures.borrow_mut().push(Box::pin(future)));
++    }
++}
++
++pub(crate) fn poll_futures() {
++    let mut context = task::Context::from_waker(task::noop_waker_ref());
++    let mut futures = FUTURES.with(RefCell::take);
++    futures.retain_mut(|future| future.as_mut().poll(&mut context).is_pending());
++    // One may have started others
++    FUTURES.with(|current| futures.append(&mut current.borrow_mut()));
++    FUTURES.with(|current| *current.borrow_mut() = futures);
++}
+diff --git a/src/window.rs b/src/window.rs
+index cfc03bb..4a152b9 100644
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -152,6 +152,9 @@ where
+         // Flush all messages. This will block until the instance is finished.
+         let _ = self.instance.as_mut().poll(&mut self.runtime_context);
+ 
++        #[cfg(target_os = "emscripten")]
++        crate::web::poll_futures();
++
+         // Poll subscriptions and send the corresponding messages.
+         while let Ok(Some(message)) = self.runtime_rx.try_next() {
+             self.sender

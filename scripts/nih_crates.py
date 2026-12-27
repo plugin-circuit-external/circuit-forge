@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""nih_crates.py <port checkout> <plugin's crate folder> <framework folder, or ""> <cargo> <out>
+"""nih_crates.py <port checkout> <plugin's crate folder> <framework folder, "" or "none"> <cargo> <out>
 
-Prepares the Rust build of a NIH-plug port (cmake/circuit-forge-nih.cmake runs it):
+Prepares the Rust build of a port (cmake/circuit-forge-nih.cmake runs it). The framework is "none" for a plugin without NIH-plug:
 
   <out>/port/Cargo.toml               the port's wclap/Cargo.toml, with @PORT@ (the checkout) and @CRATES@ filled in. Beside it links
                                       to what the plugin's crate folder has: its code may include files from there
@@ -12,7 +12,8 @@ Prepares the Rust build of a NIH-plug port (cmake/circuit-forge-nih.cmake runs i
 
 A crate of the framework folder is patched with patches/rust/<name>.patch. Any other patch there is for a crate or a git
 repository in Cargo.lock: it is downloaded in exactly that version, patched and put in its place with [patch]. If versions differ too
-much for one patch there can be several, <name>-<anything>.patch: the first that fits completely is taken.
+much for one patch there can be several, <name>-<anything>.patch: the first that fits completely is taken. For the crates in
+WITHOUT_BROWSER the text of their conditions is changed first.
 Files that stay the same aren't touched, so that Cargo only builds what has changed.
 """
 import filecmp
@@ -30,6 +31,10 @@ from pathlib import Path
 FORGE = Path(__file__).resolve().parent.parent
 PATCHES = FORGE / "patches/rust"
 EDITORS = ("nih_plug_vizia", "nih_plug_egui")
+# What a plugin without NIH-plug can have
+WINDOWS = ("iced_baseview", "egui-baseview", "vizia", "baseview")
+# These take every WebAssembly for one with wasm-bindgen, whose target_os is "unknown". Emscripten is a Unix
+WITHOUT_BROWSER = ("iced_audio", "iced_aw", "iced_core", "iced_futures")
 PACKAGES = set()  # names in Cargo.lock
 
 
@@ -43,7 +48,17 @@ def patches_for(name):
     return [p for p in [PATCHES / f"{name}.patch", *variants] if p.exists()]
 
 
+def without_browser(folder):
+    for path in [*folder.rglob("*.rs"), folder / "Cargo.toml"]:
+        text = path.read_text()
+        changed = re.sub(r'target_arch = (\\?)"wasm32', r'target_os = \1"unknown', text)
+        if changed != text:
+            path.write_text(changed)
+
+
 def apply_patch(name, folder):
+    if name in WITHOUT_BROWSER:
+        without_browser(folder)
     candidates = patches_for(name)
     for patch in candidates:
         command = ["patch", "-p1", "--forward", "--batch", "--input", str(patch)]
@@ -104,14 +119,14 @@ def framework_from_lock(packages, out):
 
 
 def packages_of_editor(packages):
-    """What nih_plug_vizia or nih_plug_egui needs, without nih_plug: its standalone feature can have another version of the same crate, and [patch]
-    has room for one"""
+    """What nih_plug_vizia, nih_plug_egui or the window and widgets of another plugin need, without nih_plug: its standalone feature
+    can have another version of the same crate, and [patch] has room for one"""
     def find(dependency):
         name, version, source = (dependency.split() + [None, None])[:3]
         return [p for p in packages if p["name"] == name and version in (None, p["version"])
                 and (source is None or p.get("source", "").split("#")[0] == source.strip("()").split("#")[0])]
 
-    found, waiting = [], [package for editor in EDITORS for package in find(editor)]
+    found, waiting = [], [package for editor in EDITORS for package in find(editor)] or [p for name in (*WINDOWS, *WITHOUT_BROWSER) for p in find(name)]
     while waiting:
         package = waiting.pop()
         if package not in found and package["name"] != "nih_plug":
@@ -145,6 +160,7 @@ def write(path, text):
 
 
 def main():
+    has_framework = sys.argv[3] != "none"
     port, plugin, framework, cargo, out = (Path(argument).resolve() if argument else None for argument in sys.argv[1:6])
     original_lock = (port / "Cargo.lock").read_text()
     packages = tomllib.loads(original_lock)["package"]
@@ -153,9 +169,13 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
 
-    framework = framework or framework_from_lock(packages, out)
+    if has_framework:
+        framework = framework or framework_from_lock(packages, out)
+        folders = [*framework.iterdir(), *(FORGE / "modules/wclap_nih/rust").iterdir()]
+    else:
+        folders = [FORGE / "modules/wclap_nih/rust/open", FORGE / "modules/wclap_nih/rust/wclap_page"]
     ours = set()
-    for folder in [*framework.iterdir(), *(FORGE / "modules/wclap_nih/rust").iterdir()]:
+    for folder in folders:
         if not (folder / "Cargo.toml").exists() or folder.name in EDITORS and not (framework / folder.name).exists():
             continue
         # The kit's stand-in for a crate gets another folder: the plugin has the real one, too
@@ -172,7 +192,7 @@ def main():
         source = package.get("source", "")
         repository = re.search(r"/([^/?#]+?)(\.git)?[?#]", source) if source.startswith("git+") else None
         name = repository.group(1) if repository else package["name"]
-        if not source or not patches_for(name) or name in ours:
+        if not source or not (patches_for(name) or name in WITHOUT_BROWSER) or name in ours:
             continue
         folder = f"{name}-{hashlib.sha256((source if repository else package['version']).encode()).hexdigest()[:8]}"
         if not (work / folder).exists():

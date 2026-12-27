@@ -87,7 +87,7 @@ repository. A crate without one gets the text of the licence its manifest names,
 only listed if their bytes are in a wasm file; the kit knows Noto Sans, Roboto and Tabler Icons. Rust's own library brings its notices along.
 
 It stops at a crate without a licence, a font it doesn't know and a sample. Then `port.toml` needs a `[[component]]` with
-`crates = ["name"]`, to give or correct a crate's licence, or `files = ["name.ttf"]`, for a crate's file, with `notice`.
+`crates = ["name"]`, to give or correct a crate's licence (its `notice` replaces the text), or `files = ["name.ttf"]`, for a crate's file, with `notice`.
 Such pictures as a crate has count as the crate's own.
 
 ## Your own plugin
