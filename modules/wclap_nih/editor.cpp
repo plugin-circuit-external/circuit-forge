@@ -10,6 +10,7 @@
 #include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 
+#include <cmath>
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -71,6 +72,7 @@ const clap_plugin_gui_t* gui = nullptr;
 std::string pluginId; // empty: the first one
 
 bool flushRequested = false, callbackRequested = false, sizeRequested = false;
+double requestedWidth = 0.0, requestedHeight = 0.0; // by the framework, which may tell the plugin only after the resize
 double settledAt = 0.0, nextLook = 0.0;
 
 std::unordered_map<clap_id, double> known; // what the module has
@@ -240,8 +242,9 @@ void loadState (const uint8_t* data, size_t size)
 
 void reportSize()
 {
-    uint32_t width = 0, height = 0;
-    if (gui->get_size (plugin, &width, &height))
+    uint32_t width = (uint32_t) std::lround (std::exchange (requestedWidth, 0.0));
+    uint32_t height = (uint32_t) std::lround (std::exchange (requestedHeight, 0.0));
+    if ((width > 0 && height > 0) || gui->get_size (plugin, &width, &height))
     {
         protocol::Writer w (protocol::resize);
         w.u32 (width); // logical pixels: the plugin never hears of the host's scale, see patches/rust/nih_plug_vizia.patch
@@ -377,5 +380,10 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_idle()
 /** The `instant` crate knows it by its name of the asm.js days. */
 double _emscripten_get_now() { return emscripten_get_now(); }
 
-EMSCRIPTEN_KEEPALIVE void baseview_web_request_size (double, double) { sizeRequested = true; }
+EMSCRIPTEN_KEEPALIVE void baseview_web_request_size (double width, double height)
+{
+    requestedWidth = width;
+    requestedHeight = height;
+    sizeRequested = true;
+}
 }

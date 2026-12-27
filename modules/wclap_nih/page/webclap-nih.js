@@ -121,6 +121,9 @@ function startWebclapNih({onReady, onError} = {}) {
     canvas.addEventListener("pointermove", e => {
         if (!ready || !e.isPrimary) return
         guarded(() => {
+            // VIZIA takes a pointer that a drag led past the edge for gone, and the browser tells of no return when it was the
+            // window that grew
+            if (buttons === 0) module._baseview_web_mouse_inside(1)
             // A second button while the first is held comes as a movement
             for (let button = 0; button < 3; ++button) {
                 const bit = 1 << button, isDown = !!(e.buttons & [1, 4, 2][button])
