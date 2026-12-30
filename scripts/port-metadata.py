@@ -23,6 +23,7 @@ import rust_metadata
 
 FORGE = Path(__file__).resolve().parent.parent
 TOOLS = Path(os.path.realpath(FORGE / ".toolchains"))
+VST3 = Path(os.path.realpath(FORGE / ".vst3sdk"))  # fetch-vst3.sh
 SCHEMA = FORGE / "schema/webclap-metadata.schema.json"
 LICENCE_FILE = re.compile(r"licen[sc]e|^copying|^unlicense|^copyright|^OFL", re.I)
 NOT_LICENCE = (".h", ".hpp", ".c", ".cpp", ".py", ".cmake", ".svg", ".js")
@@ -205,6 +206,14 @@ KNOWN = {
     TOOLS / "clap-1.2.10": {"name": "CLAP", "url": "https://github.com/free-audio/clap", "revision": "1.2.10"},
     TOOLS / "fonts": {"name": "DejaVu Sans", "kind": "font", "license": "Bitstream-Vera AND LicenseRef-Public-Domain", "url": "https://dejavu-fonts.github.io",
                       "revision": "2.37"},
+    **{VST3 / folder: {"name": "VST 3 SDK", "url": "https://github.com/steinbergmedia/vst3sdk", "revision": "3.8.0",
+                       "note": "VST is a registered trademark of Steinberg Media Technologies GmbH"} for folder in ("base", "pluginterfaces", "public.sdk")},
+    VST3 / "vstgui4": {"name": "VSTGUI", "url": "https://github.com/steinbergmedia/vstgui", "revision": "4.15.0"},
+    VST3 / "vstgui4/vstgui/thirdparty/expat": {"name": "Expat", "url": "https://github.com/libexpat/libexpat", "revision": "2.1.1", "notice": "kit:licenses/expat.txt"},
+    VST3 / "vstgui4/vstgui/thirdparty/miniz": {"name": "miniz", "url": "https://github.com/richgel999/miniz"},
+    VST3 / "vstgui4/vstgui/thirdparty/rapidjson": {"name": "RapidJSON", "license": "MIT", "url": "https://github.com/Tencent/rapidjson"},
+    VST3 / "vstgui4/vstgui/thirdparty/stb_textedit.h": {"name": "stb_textedit", "license": "MIT OR Unlicense", "url": "https://github.com/nothings/stb",
+                                                        "notice": "kit:.vst3sdk/vstgui4/vstgui/thirdparty/stb_textedit.h:1415-1452"},
     PAGE_FONT: {"name": "Barlow Semi Condensed", "kind": "font", "license": "OFL-1.1", "url": "https://github.com/jpt/barlow"},
 }
 
@@ -254,6 +263,8 @@ def main():
             continue
         elif inside(path, PAGE_FONT):
             folders.setdefault(PAGE_FONT, set()).add(path)
+        elif inside(path, VST3):
+            folders.setdefault(max((folder for folder in KNOWN if inside(path, folder)), key=lambda folder: len(folder.parts)), set()).add(path)
         elif path.suffix.lower() in MEDIA and not inside(path, TOOLS):
             unknown.add(f"{path if MEDIA[path.suffix.lower()] == 'font' else path.parent}: whose {MEDIA[path.suffix.lower()]}, under which licence?")
         elif inside(path, TOOLS):
@@ -291,7 +302,7 @@ def main():
     for folder in folders:
         known = KNOWN.get(folder) or BY_NAME.get(folder.name) or {}
         files = [folder / "README"] if known.get("license") == "IJG" else list(licence_files(folder))
-        text = "\n".join(file.read_text(errors="replace") for file in files)
+        text = notice(port, known["notice"]) if "notice" in known else "\n".join(file.read_text(errors="replace") for file in files)
         licence = known.get("license") or or_later(spdx_of(text), folders[folder])
         if not licence:
             unknown.add(f"{folder}: can't tell the licence of {', '.join(file.name for file in files)}")
@@ -305,7 +316,7 @@ def main():
             "name": known.get("name") or re.sub(r"-src$", "", folder.name), "kind": known.get("kind", "library"), "license": licence, "copyright": known.get("copyright") or copyrights(text),
             "url": known.get("url") or (web_url(git(folder, "remote", "get-url", "origin")) if own_repository else ""),
             "revision": known.get("revision") or (git(folder, "rev-parse", "HEAD") if own_repository else ""),
-            "note": known.get("note", ""), "text": "\n\n".join(file.read_text(errors="replace").strip() for file in files)})
+            "note": known.get("note", ""), "text": text if "notice" in known else "\n\n".join(file.read_text(errors="replace").strip() for file in files)})
     # DGL's Resources.cpp is this font as an array: neither its name nor DPF's licence file says so
     for path in {path for paths in folders.values() for path in paths if path.name == "Resources.cpp"}:
         if (file := path.parent / "resources/LICENSE-DejaVuSans.ttf.txt").is_file():

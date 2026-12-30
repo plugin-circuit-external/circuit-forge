@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Plugin editor</title>
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; background: #1d1e21; overflow: hidden; }
+        canvas { display: block; outline: none; touch-action: none; margin: 0 auto; }
+        #status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                  color: #9a9a9a; font: 13px/1.4 system-ui, sans-serif; pointer-events: none; }
+        #tooltip { position: absolute; padding: 3px 7px; border-radius: 3px; background: #f4f4e8; color: #222; box-shadow: 0 1px 4px #0008;
+                   font: 12px/1.35 system-ui, sans-serif; white-space: pre-wrap; max-width: 60vw; pointer-events: none; }
+    </style>
+</head>
+<body>
+<canvas id="canvas" tabindex="0"></canvas>
+<div id="tooltip" hidden></div>
+<div id="status">Loading…</div>
+<script src="webclap-vst3.js"></script>
+<script src="ui.js"></script>
+<script>
+    // The plugin's webview page. Everything except the debug messages below is the generic kit.
+    const status = document.getElementById("status")
+    const started = performance.now()
+    startWebclapVst3({
+        onReady: () => {
+            status.remove()
+            // For the test host's stats line. Sent as JSON, which hosts that only relay binary frames ignore.
+            window.parent.postMessage({webclapDebug: "ready", initMs: Math.round(performance.now() - started),
+                width: window.innerWidth, height: window.innerHeight}, "*")
+        },
+        onError: message => {
+            if (status.isConnected) status.textContent = "Error: " + message
+            window.parent.postMessage({webclapDebug: "error", message}, "*")
+        }
+    })
+</script>
+</body>
+</html>

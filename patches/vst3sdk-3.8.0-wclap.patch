@@ -1,0 +1,83 @@
+--- a/pluginterfaces/base/fplatform.h
++++ b/pluginterfaces/base/fplatform.h
+@@ -126,7 +126,7 @@
+ //-----------------------------------------------------------------------------
+ // LINUX
+ //-----------------------------------------------------------------------------
+-#elif (defined (__gnu_linux__) && __gnu_linux__) || (defined (__linux__) && __linux__)
++#elif (defined (__gnu_linux__) && __gnu_linux__) || (defined (__linux__) && __linux__) || defined (__wasm__)
+ 	#define SMTG_OS_LINUX		1
+ 	#define SMTG_OS_MACOS		0
+ 	#define SMTG_OS_WINDOWS		0
+--- a/public.sdk/source/vst/vstguieditor.cpp
++++ b/public.sdk/source/vst/vstguieditor.cpp
+@@ -18,7 +18,7 @@
+ #include "public.sdk/source/main/moduleinit.h"
+ #include "pluginterfaces/base/keycodes.h"
+ 
+-#if SMTG_OS_LINUX
++#if SMTG_OS_LINUX && !defined (__wasm__)
+ #include "public.sdk/source/main/pluginfactory.h"
+ #include "public.sdk/source/vst/vstgui_linux_runloop_support.h"
+ #include "pluginterfaces/base/funknownimpl.h"
+@@ -46,7 +46,7 @@
+ #if SMTG_MODULE_IS_BUNDLE
+ 	Vst::setupVSTGUIBundleSupport (getPlatformModuleHandle ());
+ #endif // SMTG_MODULE_IS_BUNDLE
+-#if SMTG_OS_LINUX
++#if SMTG_OS_LINUX && !defined (__wasm__)
+ 	static auto pluginFactory = Steinberg::owned (GetPluginFactory ());
+ 	if (pluginFactory)
+ 	{
+--- a/vstgui4/vstgui/lib/platform/platformfactory.cpp
++++ b/vstgui4/vstgui/lib/platform/platformfactory.cpp
+@@ -13,6 +13,9 @@
+ #elif LINUX
+ #include "linux/linuxfactory.h"
+ using VSTGUIPlatformFactory = VSTGUI::LinuxFactory;
++#elif WEB
++#include "vstgui_web.h" // the kit's
++using VSTGUIPlatformFactory = VSTGUI::WebFactory;
+ #endif
+ 
+ //-----------------------------------------------------------------------------
+--- a/vstgui4/vstgui/lib/platform/platformfwd.h
++++ b/vstgui4/vstgui/lib/platform/platformfwd.h
+@@ -30,7 +30,7 @@
+ using PlatformInstanceHandle = HINSTANCE;
+ #elif MAC
+ using PlatformInstanceHandle = CFBundleRef;
+-#elif LINUX
++#elif LINUX || WEB
+ using PlatformInstanceHandle = void*;
+ #else
+ static_assert (false, "unknown platform");
+--- a/vstgui4/vstgui/lib/vstguibase.h
++++ b/vstgui4/vstgui/lib/vstguibase.h
+@@ -135,6 +135,15 @@
+ 		#define LINUX 1
+ 	#endif
+ 
++#elif defined(__wasm__)
++	#include <cstdint>
++	#include <type_traits>
++	#include <algorithm>
++	#include <climits>
++	using std::min;
++	using std::max;
++	#define WEB 1
++
+ #else
+ #error unsupported system/compiler
+ #endif
+--- a/vstgui4/vstgui/uidescription/cstream.h
++++ b/vstgui4/vstgui/uidescription/cstream.h
+@@ -200,7 +200,7 @@
+ //------------------------------------------------------------------------
+ inline bool pathIsAbsolute (const std::string& path)
+ {
+-#if MAC || LINUX
++#if MAC || LINUX || WEB
+ 	return !path.empty () && path[0] == unixPathSeparator;
+ #elif WINDOWS
+ 	return path.length () >= 2 && path[1] == ':';

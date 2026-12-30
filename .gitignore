@@ -1,5 +1,6 @@
 .toolchains/
 .rust/
+.vst3sdk/
 build/
 .DS_Store
 node_modules/
