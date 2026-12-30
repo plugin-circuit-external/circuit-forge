@@ -363,10 +363,12 @@ struct Extensions
                     return true;
                 }
 
+            const auto& unit = self (p).exporter->getParameterUnit (id); // as in newer versions of DPF
+            const auto* space = unit.isNotEmpty() ? " " : "";
             if ((hints & kParameterIsInteger) != 0)
-                std::snprintf (text, size, "%d", (int) value);
+                std::snprintf (text, size, "%d%s%s", (int) value, space, unit.buffer());
             else
-                std::snprintf (text, size, "%f", value);
+                std::snprintf (text, size, "%f%s%s", value, space, unit.buffer());
             return true;
         },
         [] (const clap_plugin_t* p, clap_id id, const char* text, double* value)
