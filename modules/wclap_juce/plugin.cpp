@@ -891,6 +891,9 @@ void Plugin::endPageGestures()
             pageMidi.push ({ { uint8_t (0x80 | i / 128), uint8_t (i % 128), 0 }, 3 });
     keysHeldByPage.reset();
 
+    if (extension != nullptr)
+        extension->releaseHeld (*processor);
+
     if (heldByPage.empty())
         return;
     for (const auto id : std::exchange (heldByPage, {}))

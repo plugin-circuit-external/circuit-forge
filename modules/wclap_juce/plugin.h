@@ -63,6 +63,8 @@ struct PageExtension
     virtual void update (juce::AudioProcessor&, const Sender&) {}
     /** A page said hello: the next update sends everything. */
     virtual void opened() {}
+    /** The page is gone, or says hello again: whatever the user held there has to be let go. */
+    virtual void releaseHeld (juce::AudioProcessor&) {}
     /** Every time the main thread gets to run, with or without a page: work the audio thread leaves to it. */
     virtual void runMainThread (juce::AudioProcessor&) {}
     /** Audio thread, after every block: true if runMainThread has something to do. */

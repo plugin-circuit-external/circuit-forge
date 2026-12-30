@@ -24,6 +24,7 @@ checkout in `../wclap-bridge` (or `WCLAP_BRIDGE`) and uses Playwright's browsers
 | `modules/wclap_nih/` | NIH-plug plugins (Rust) to CLAP, and their VIZIA or egui editors on WebGL in a web page: [docs/nih-plug.md](docs/nih-plug.md). The same for other Rust plugins with a CLAP of their own, also with iced: [docs/rust-clap.md](docs/rust-clap.md) |
 | `modules/wclap_page/` | an interface for plugins that have none, with a live view of sound or MIDI, for any CLAP plugin: [docs/page.md](docs/page.md) |
 | `modules/wclap_iplug/` | iPlug2 plugins to CLAP, and their IGraphics editors (NanoVG) on WebGL in a web page: [docs/iplug2.md](docs/iplug2.md) |
+| `modules/wclap_gin/` | JUCE plugins on Roland Rabien's Gin (SocaLabs' synthesizers), with presets and oscilloscope: [docs/gin.md](docs/gin.md) |
 | `modules/wclap_vst3/` | plugins on Steinberg's VST 3 SDK to CLAP, and their VSTGUI editors on a canvas in a web page: [docs/vst3.md](docs/vst3.md) |
 | `patches/` | JUCE 8.0.18, DPF, the VST 3 SDK with VSTGUI, and the crates of NIH-plug, VIZIA, egui and iced (`rust/`) for WebAssembly |
 | `docs/` | OpenGL editors in JUCE, DPF, NIH-plug, other Rust plugins, iPlug2, the VST 3 SDK, very large plugins |
@@ -63,6 +64,8 @@ What you build on has its own terms:
   contain parts of it (`licenses/DPF-ISC.txt`).
 - **NIH-plug plugins.** NIH-plug is under the ISC licence, too, but its VST3 bindings are under the GPL: our modules leave them out.
   `modules/wclap_nih/rust/nih_plug_vizia` has parts of nih_plug_vizia, `nih_plug_egui` beside it of nih_plug_egui. The patches in `patches/rust` have the licences of their crates.
+- **Gin plugins.** Gin is under the BSD 3-Clause licence, which allows commercial use. `modules/wclap_gin/gin` has changed copies of its files
+  (`modules/wclap_gin/gin/LICENSE`). JUCE's terms apply as above.
 - **iPlug2 plugins.** iPlug2 is under a zlib-like licence, which allows commercial use. The kit has no copy of it: a port builds against the one of the plugin.
 - **VST 3 SDK plugins.** The SDK is under MIT from 3.8.0 on, VSTGUI under BSD-3-Clause; `scripts/fetch-vst3.sh` gets both, and the kit has only a
   patch for them. We use neither the VST logo nor the name for a plugin. VST is a registered trademark of Steinberg Media Technologies GmbH.
