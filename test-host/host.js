@@ -145,7 +145,8 @@ function showPage() {
     const page = document.getElementById("view").value === "panel" && panel ? panel : guiPage
     if (!page) return
     setWindowSize(page.width, page.height)
-    frame.src = `${bundle}/${page.uri.replace(/^\//, "")}`
+    // Relative, absolute in the bundle or file://, whose path starts at the plugin path the entry got, here "/"
+    frame.src = `${bundle}/${page.uri.replace(/^file:\/\//, "").replace(/^\//, "")}`
 }
 document.getElementById("view").addEventListener("change", showPage)
 
