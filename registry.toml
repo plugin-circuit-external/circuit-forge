@@ -1435,12 +1435,12 @@ license = "GPL-3.0-or-later"
 framework = "nih-plug"
 type = "effect"
 wave = "3"
-status = "candidate"
+status = "blocked"
 stars = 47
 release = "v2.2.3"
 commit = "19ea26b500"
 kloc = 2.3
-note = "Rust; licence only named in Cargo.toml"
+note = "Its default setting raises normally mastered music by up to 150 dB (the original's own formula); GPL named only in Cargo.toml"
 
 [[plugin]]
 name = "Rechoir"
