@@ -379,3 +379,48 @@ diff --git a/dgl/src/pugl.cpp b/dgl/src/pugl.cpp
     #elif defined(DISTRHO_OS_WINDOWS)
      // nothing
     #elif defined(HAVE_X11)
+diff --git a/dgl/TopLevelWidget.hpp b/dgl/TopLevelWidget.hpp
+--- a/dgl/TopLevelWidget.hpp
++++ b/dgl/TopLevelWidget.hpp
+@@ -107,4 +107,5 @@
+     bool addIdleCallback(IdleCallback* callback, uint timerFrequencyInMs = 0);
+     bool removeIdleCallback(IdleCallback* callback);
++    double getEventScaleFactor() const noexcept; // of mouse positions: 1 with automatic scaling, which has divided them already
+     double getScaleFactor() const noexcept;
+ 
+diff --git a/dgl/src/TopLevelWidget.cpp b/dgl/src/TopLevelWidget.cpp
+--- a/dgl/src/TopLevelWidget.cpp
++++ b/dgl/src/TopLevelWidget.cpp
+@@ -16,4 +16,5 @@
+ 
+ #include "TopLevelWidgetPrivateData.hpp"
++#include "WindowPrivateData.hpp"
+ #include "../Window.hpp"
+ 
+@@ -86,4 +87,9 @@
+ }
+ 
++double TopLevelWidget::getEventScaleFactor() const noexcept
++{
++    return pData->window.pData->autoScaling ? 1.0 : pData->window.getScaleFactor();
++}
++
+ double TopLevelWidget::getScaleFactor() const noexcept
+ {
+diff --git a/dgl/src/ImageBaseWidgets.cpp b/dgl/src/ImageBaseWidgets.cpp
+--- a/dgl/src/ImageBaseWidgets.cpp
++++ b/dgl/src/ImageBaseWidgets.cpp
+@@ -422,5 +422,5 @@
+     if (SubWidget::onMouse(ev))
+         return true;
+-    return KnobEventHandler::mouseEvent(ev, getTopLevelWidget()->getScaleFactor());
++    return KnobEventHandler::mouseEvent(ev, getTopLevelWidget()->getEventScaleFactor());
+ }
+ 
+@@ -430,5 +430,5 @@
+     if (SubWidget::onMotion(ev))
+         return true;
+-    return KnobEventHandler::motionEvent(ev, getTopLevelWidget()->getScaleFactor());
++    return KnobEventHandler::motionEvent(ev, getTopLevelWidget()->getEventScaleFactor());
+ }
+ 

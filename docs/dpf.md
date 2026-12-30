@@ -170,6 +170,7 @@ DGL's `OpenGL3.cpp` for OpenGL ES 2, so the page needs WebGL 1. `UI gles3` selec
 | `dgl/src/NanoVG.cpp`, `endFrame` | NanoVG ends with `glUseProgram(0)` (`nanovg_gl.h:1398`), and images and rectangles after it draw without a shader | puts back the program that was bound before |
 | `dgl/src/OpenGL.cpp`, `loadFromMemory` | BGR images are converted once for each address, so new contents in the same memory never showed (Dragonfly's spectrogram) | converts again after each `loadFromMemory` |
 | `dgl/src/Window.cpp`, `setGeometryConstraints` | with automatic scaling the window was enlarged twice at 200 % | only the drawing's scale factor is set |
+| `dgl/src/ImageBaseWidgets.cpp:424` and `:432` | with automatic scaling the mouse position was divided by the scale factor twice: an `ImageKnob` turned half as far at 200 % (the original too) | divided once |
 | `dgl/src/OpenGL3.cpp:460` and `:711` | GLES has no `CLAMP_TO_BORDER`, so nothing was set. WebGL 1 shows a texture whose sides aren't powers of two only with `CLAMP_TO_EDGE` | sets `CLAMP_TO_EDGE` |
 | `dgl/src/OpenGL3.cpp:755` | rotation of `ImageKnob` was a `TODO` in the OpenGL 3 variant | computes the turned corners as the OpenGL 2 variant does |
 | `dgl/src/OpenGL3.cpp:793` | a knob switched blending off for everything after it | removed |
