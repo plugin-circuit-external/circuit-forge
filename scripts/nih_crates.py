@@ -235,7 +235,9 @@ def main():
     lock = out / "port/Cargo.lock"
     before = lock.read_text() if lock.exists() else None
     fingerprint = out / "lock-of.sha256"
-    now = hashlib.sha256((original_lock + manifest).encode()).hexdigest()
+    # The kit's crates and the patched ones, too: a new dependency of theirs belongs in the lock file
+    manifests = [m.read_text() for m in sorted((out / "crates").rglob("Cargo.toml"))]
+    now = hashlib.sha256("".join([original_lock, manifest, *manifests]).encode()).hexdigest()
     if before is None or not fingerprint.exists() or fingerprint.read_text() != now:
         lock.write_text(original_lock)
         subprocess.run([str(cargo), "metadata", "--format-version", "1", "--manifest-path", str(out / "port/Cargo.toml")],
