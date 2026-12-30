@@ -4,7 +4,7 @@ NIH-plug plugins (Rust) build as WCLAPs with their own VIZIA or egui editor, whi
 [PORTING.md](../PORTING.md) first, this is only what is special about them.
 
 Tried with Polarity SC Dark (`plugin-circuit-external/polarity-sc-dark`) and Spectrata, both with a vendored NIH-plug and VIZIA
-`patched-2024-05-06`, and with MIDI Curves, a note effect with NIH-plug `28b149e` from git and egui 0.31, in Chromium, WebKit and Firefox on macOS. iced editors
+`patched-2024-05-06`, with MIDI Curves, a note effect with NIH-plug `28b149e` from git and egui 0.31, and with Subhoofer and egui 0.33, in Chromium, WebKit and Firefox on macOS. iced editors
 with NIH-plug, plugins without an editor and polyphonic modulation are **untested**.
 
 | Part | What it does |
