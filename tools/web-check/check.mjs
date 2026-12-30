@@ -252,7 +252,18 @@ async function openPage(browser, options) {
 // The key to play and what to type into the editor instead of dragging (check_note and check_keys in wclap/port.toml)
 const checkNote = Number(process.env.CHECK_NOTE ?? 60), checkKeys = process.env.CHECK_KEYS
 
+// Opens the panel that has the controls, if it is closed at first (check_click)
+const checkClick = process.env.CHECK_CLICK?.split(",").map(Number)
+async function openPanel(page) {
+    if (!checkClick) return
+    const before = await inputs(page), box = await page.locator("#plugin").boundingBox()
+    await page.mouse.click(box.x + checkClick[0], box.y + checkClick[1])
+    await page.waitForTimeout(500)
+    if (await inputs(page) !== before) throw new Error("check_click changes a parameter, it is only for opening a panel")
+}
+
 async function dragSomething(page) {
+    await openPanel(page)
     const values = () => inputs(page)
     const before = await values(), box = await page.locator("#plugin").boundingBox()
     if (!box) return null
@@ -377,6 +388,7 @@ async function dragMap(browser, index, density, grid, points, giveUp, longest = 
     await page.goto(`${origin}/test-host/?bundle=/bundle&plugin=${index}`)
     await openEditor(page)
     await page.waitForTimeout(3000)
+    await openPanel(page)
     const values = async () => (await inputs(page)).split("\n")
     const box = await page.locator("#plugin").boundingBox(), map = new Map(), reactions = [] // ms
     let before = await values()

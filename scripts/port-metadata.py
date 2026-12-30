@@ -382,11 +382,11 @@ def main():
         if "check_state" not in config:
             sys.exit("port-metadata: wclap/port.toml: random_start needs a check_state")
         check_random.touch()
-    for key in ("check_note", "check_keys"):
+    for key in ("check_note", "check_keys", "check_click"):
         file = FORGE / f"build/metadata/{name}/{key.replace('_', '-')}"
         file.unlink(missing_ok=True)
         if key in config:
-            file.write_text(str(config[key]))
+            file.write_text(",".join(map(str, config[key])) if key == "check_click" else str(config[key]))
 
     for file in licence_files(port):
         shutil.copyfile(file, bundle / file.name)

@@ -66,6 +66,8 @@ with the same state.
 
 `check_note = 36` is the key the check plays, for a plugin that does nothing at 60. `check_keys = "n"` is for an editor that is worked with the
 keyboard only, natively too: the check types this after a click into the middle instead of dragging, and it has to change something.
+`check_click = [20, 20]` is for an editor whose controls are in a panel that is closed at first: the check clicks this point, in the editor's
+pixels at density 1, before it drags. The click itself must not change a parameter.
 
 A port with several bundles has a `[bundle.<name>]` for each, with what differs there: usually `title` and `description`.
 

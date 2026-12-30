@@ -14,10 +14,11 @@ state=$forge/build/metadata/$(basename "$bundle" .wclap)/check-state
 if [ -f "$state" ]; then export CHECK_STATE=$state; else unset CHECK_STATE; fi
 # random_start: it starts with other values each time, so that state isn't for a silent plugin
 if [ -f "${state%-state}-random" ]; then export CHECK_RANDOM=1; else unset CHECK_RANDOM; fi
-# the key it plays, if that isn't 60, and the keys to type into an editor that has nothing to drag
-note=${state%-state}-note keys=${state%-state}-keys
+# the key it plays, if that isn't 60, the keys to type into an editor that has nothing to drag, and where to click before dragging
+note=${state%-state}-note keys=${state%-state}-keys click=${state%-state}-click
 if [ -f "$note" ]; then export CHECK_NOTE=$(cat "$note"); else unset CHECK_NOTE; fi
 if [ -f "$keys" ]; then export CHECK_KEYS=$(cat "$keys"); else unset CHECK_KEYS; fi
+if [ -f "$click" ]; then export CHECK_CLICK=$(cat "$click"); else unset CHECK_CLICK; fi
 for bin in "$forge"/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$bin:$PATH; done # the pinned Node, not the system's
 
 # native <label> <bridge>: builds host-check against a bridge once, runs it with a home folder of its own
