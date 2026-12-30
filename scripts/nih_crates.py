@@ -43,8 +43,9 @@ def fail(message):
 
 
 def patches_for(name):
-    # egui-baseview.patch isn't one of egui's
-    variants = [p for p in sorted(PATCHES.glob(f"{name}-*.patch")) if p.stem not in PACKAGES]
+    # egui-baseview.patch and egui-baseview-0.7.patch aren't egui's
+    others = [other for other in PACKAGES if other.startswith(f"{name}-")]
+    variants = [p for p in sorted(PATCHES.glob(f"{name}-*.patch")) if not any(f"{p.stem}-".startswith(f"{o}-") for o in others)]
     return [p for p in [PATCHES / f"{name}.patch", *variants] if p.exists()]
 
 
@@ -205,14 +206,16 @@ def main():
             shutil.copytree(cache / folder, work / folder)
             apply_patch(name, work / folder)
         crates = {tomllib.loads(m.read_text()).get("package", {}).get("name"): m.parent for m in (work / folder).rglob("Cargo.toml")}
-        # A framework folder with its own version of one of these crates: it goes where the others look for it
-        for crate in ours & crates.keys():
+        # A framework folder with its own version of one of these crates: it goes where the others look for it. egui-baseview's
+        # repository has its own nih_plug_egui, which nobody uses
+        own = (ours - {"nih_plug", *EDITORS}) & crates.keys()
+        for crate in own:
             if (work / crate).exists():
                 shutil.rmtree(crates[crate])
                 (work / crate).rename(crates[crate])
         registry = "crates-io" if not repository else re.match(r"git\+([^?#]+)", source).group(1)
         patched = overrides.setdefault(registry, {})
-        patched.update({crate: out / "crates" / crates[crate].relative_to(work) for crate in ours & crates.keys()})
+        patched.update({crate: out / "crates" / crates[crate].relative_to(work) for crate in own})
         patched[package["name"]] = out / "crates" / crates[package["name"]].relative_to(work)
 
     update(work, out / "crates")

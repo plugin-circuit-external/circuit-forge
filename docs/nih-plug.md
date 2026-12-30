@@ -100,7 +100,7 @@ controllers of these blocks come with the next one, at its start.
 ## Another version
 
 If a patch doesn't fit, configuring stops. Apply it by hand to a copy and save the result as `patches/rust/<name>-<anything>.patch`: the first that
-fits completely is taken. `nih_plug-locked-buffers.patch` is that for Spectrata, whose `process()` locks the plugin before it makes the buffers. A change
+fits completely is taken. `egui-baseview-0.7.patch` is that for egui 0.33. `nih_plug-locked-buffers.patch` is that for Spectrata, whose `process()` locks the plugin before it makes the buffers. A change
 to one of the two belongs in the other, too.
 
 A plugin's framework folder can have its own version of a crate from VIZIA's repository, as Spectrata's `vizia_baseview`. It takes the place of the one in
