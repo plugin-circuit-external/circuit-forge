@@ -1169,12 +1169,12 @@ license = "LGPL-2.1"
 framework = "juce-cmake"
 type = "instrument"
 wave = "2"
-status = "candidate"
+status = "blocked"
 stars = 40
 release = "v1.1.10"
 commit = "ae733f8281"
 kloc = 1.9
-note = "Gin modules on the author's JUCE"
+note = "Its voice code is an unnamed person's C port of Pink Trombone; nobody states the terms of the port's own changes"
 
 [[plugin]]
 name = "aquanode plugins"
