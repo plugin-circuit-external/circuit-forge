@@ -394,6 +394,7 @@ private:
 
     // audio thread
     clap_process_status process (const clap_process_t& process);
+    static ProcessContext emptyContext();
     void setTime (const clap_process_t& process);
     void sendNotes (const clap_output_events_t& events);
 
@@ -458,7 +459,7 @@ private:
     std::vector<AudioBusBuffers> buffers[2];
     ParameterChanges changes, outChanges;
     EventList events, outEvents;
-    ProcessContext context {};
+    ProcessContext context = emptyContext();
     TSamples position = 0;
     double sampleRate = 44100.0;
 
@@ -870,13 +871,19 @@ bool PluginClap::activate (double rate, uint32_t maxFrames)
 }
 
 //==============================================================================
+/** Tempo and time signature aren't marked as valid, but some plugins divide by them without a look at the flags. */
+ProcessContext PluginClap::emptyContext()
+{
+    ProcessContext c {};
+    c.tempo = 120.0;
+    c.timeSigNumerator = c.timeSigDenominator = 4;
+    return c;
+}
+
 void PluginClap::setTime (const clap_process_t& process)
 {
-    context = {};
+    context = emptyContext();
     context.sampleRate = sampleRate;
-    // Not marked as valid, but some plugins divide by them without a look at the flags
-    context.tempo = 120.0;
-    context.timeSigNumerator = context.timeSigDenominator = 4;
     context.projectTimeSamples = context.continousTimeSamples = position;
     context.state = ProcessContext::kContTimeValid;
     const auto* t = process.transport;
@@ -884,14 +891,15 @@ void PluginClap::setTime (const clap_process_t& process)
         return;
     constexpr auto beat = (double) CLAP_BEATTIME_FACTOR;
     const auto has = [t] (uint32_t flag) { return (t->flags & flag) != 0; };
-    if (has (CLAP_TRANSPORT_HAS_TEMPO))
+    const auto hasTempo = has (CLAP_TRANSPORT_HAS_TEMPO) && isFinite (t->tempo) && t->tempo > 0.0;
+    if (hasTempo)
     {
         context.state |= ProcessContext::kTempoValid;
         context.tempo = t->tempo;
     }
     if (has (CLAP_TRANSPORT_HAS_SECONDS_TIMELINE))
         context.projectTimeSamples = (TSamples) std::llround (sampleRate * (double) t->song_pos_seconds / (double) CLAP_SECTIME_FACTOR);
-    else if (has (CLAP_TRANSPORT_HAS_BEATS_TIMELINE) && has (CLAP_TRANSPORT_HAS_TEMPO) && t->tempo > 0.0)
+    else if (has (CLAP_TRANSPORT_HAS_BEATS_TIMELINE) && hasTempo)
         context.projectTimeSamples = (TSamples) std::llround (sampleRate * 60.0 / t->tempo * (double) t->song_pos_beats / beat);
     if (has (CLAP_TRANSPORT_HAS_BEATS_TIMELINE))
     {
@@ -905,7 +913,7 @@ void PluginClap::setTime (const clap_process_t& process)
             context.cycleEndMusic = (double) t->loop_end_beats / beat;
         }
     }
-    if (has (CLAP_TRANSPORT_HAS_TIME_SIGNATURE))
+    if (has (CLAP_TRANSPORT_HAS_TIME_SIGNATURE) && t->tsig_num > 0 && t->tsig_denom > 0)
     {
         context.state |= ProcessContext::kTimeSigValid;
         context.timeSigNumerator = t->tsig_num;
@@ -1266,7 +1274,10 @@ void PluginClap::checkLatency()
 {
     const auto now = processor->getLatencySamples();
     if (now == latency)
+    {
+        askedLatency = now; // it went back before the host restarted: the next change asks again
         return;
+    }
     if (active)
     {
         if (now != askedLatency) // once: the host may take its time
@@ -1356,7 +1367,8 @@ bool PluginClap::saveState (const clap_ostream_t& stream)
 
 bool PluginClap::applyState (const Bytes& componentState, const Bytes& newControllerState)
 {
-    if (withStream (componentState, [this] (IBStream* s) { return component->setState (s); }) != kResultOk)
+    const auto result = withStream (componentState, [this] (IBStream* s) { return component->setState (s); });
+    if (result != kResultOk && ! (result == kNotImplemented && componentState.empty())) // a component without a state has saved none
         return false;
     if (! isSingle)
         withStream (componentState, [this] (IBStream* s) { return controller->setComponentState (s); });
@@ -1593,6 +1605,10 @@ bool initModule()
             continue;
         auto c = std::make_unique<Class>();
         c->info = info;
+        for (auto* end : { &c->info.category[PClassInfo::kCategorySize - 1], &c->info.name[PClassInfo::kNameSize - 1],
+                           &c->info.subCategories[PClassInfo2::kSubCategoriesSize - 1], &c->info.vendor[PClassInfo2::kVendorSize - 1],
+                           &c->info.version[PClassInfo2::kVersionSize - 1], &c->info.sdkVersion[PClassInfo2::kVersionSize - 1] })
+            *end = 0; // the SDK cuts long texts without one
         if (c->info.vendor[0] == 0)
             copyText (c->info.vendor, sizeof (c->info.vendor), factoryInfo.vendor);
         c->url = factoryInfo.url;
