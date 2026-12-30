@@ -167,6 +167,24 @@ clap_event_transport transportAt(double seconds) {
 	return t;
 }
 
+// Hosts may send parameters without audio, also before the first block. Each one gets the value that it has already
+void flushValues(const clap_plugin *plugin, const clap_plugin_params *params) {
+	if (!params) return;
+	std::vector<clap_event_param_value> values;
+	for (uint32_t i = 0, count = params->count(plugin); i < count; ++i) {
+		clap_param_info info{};
+		clap_event_param_value event{{sizeof(event), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0}};
+		if (!params->get_info(plugin, i, &info) || (info.flags & CLAP_PARAM_IS_READONLY) || !params->get_value(plugin, info.id, &event.value)) continue;
+		event.param_id = info.id;
+		event.note_id = event.port_index = event.channel = event.key = -1;
+		values.push_back(event);
+	}
+	const clap_input_events in{&values, [](const clap_input_events *e) { return uint32_t(static_cast<decltype(values) *>(e->ctx)->size()); },
+		[](const clap_input_events *e, uint32_t i) -> const clap_event_header * { return &(*static_cast<decltype(values) *>(e->ctx))[i].header; }};
+	const clap_output_events out{nullptr, [](const clap_output_events *, const clap_event_header *) { return true; }};
+	params->flush(plugin, &in, &out);
+}
+
 struct Ports {
 	std::vector<std::vector<std::vector<float>>> data;
 	std::vector<std::vector<float *>> pointers;
@@ -199,6 +217,7 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 	NotesOut notesOut;
 	Ports inputs(plugin, ports, true), outputs(plugin, ports, false);
 	if (const char *problem = loadCheckState(plugin, state)) return problem;
+	flushValues(plugin, params);
 	if (!plugin->activate(plugin, sampleRate, 1, blockSize)) return "activate failed";
 
 	std::atomic<bool> done{false};
@@ -208,6 +227,7 @@ const char *check(const clap_plugin *plugin, double &rms, uint32_t &paramCount, 
 	size_t samples = 0;
 	std::chrono::duration<double> busy{0};
 	std::thread audio([&] {
+		flushValues(plugin, params);
 		if (!plugin->start_processing(plugin)) error = "start_processing failed";
 		Events events;
 		double phase = 0;
