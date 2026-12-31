@@ -57,6 +57,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -o pipefail
           circuit-forge/scripts/port-version.sh port "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.parent.clone_url // empty')" | tee -a "$GITHUB_OUTPUT"
           echo "kit=$(git -C circuit-forge rev-parse HEAD)" | tee -a "$GITHUB_OUTPUT"
 

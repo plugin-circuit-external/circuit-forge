@@ -7,7 +7,8 @@
 # version gets .webclap.2 and so on.
 set -euo pipefail
 cd "$1"
-if [ -n "${2:-}" ]; then git fetch -q --filter=blob:none --no-recurse-submodules --tags "$2"; fi
+# --force: originals move tags such as "Nightly", and git refuses to update those otherwise, which -q hides
+if [ -n "${2:-}" ]; then git fetch -q --force --filter=blob:none --no-recurse-submodules --tags "$2"; fi
 version=$(sed -nE '/^\[/q; s/^version *= *"([^"]+)".*/\1/p' wclap/port.toml 2>/dev/null || true)
 [ -n "$version" ] \
     || version=$(git describe --tags --abbrev=0 --exclude '*.webclap*' 2>/dev/null) \
