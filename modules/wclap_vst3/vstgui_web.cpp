@@ -1188,8 +1188,8 @@ bool key (bool isDown, const char* text, uint32_t virtualKey, uint32_t modifiers
         }
         return result;
     }();
-    if (! characters.empty())
-        event.character = characters.front();
+    if (! characters.empty()) // lower case with Shift too, as VSTGUI's own platforms send it: plugins compare with 'z' and the modifier
+        event.character = characters.front() >= U'A' && characters.front() <= U'Z' ? characters.front() + (U'a' - U'A') : characters.front();
     f->keyText = isDown && (modifiers & 12) == 0 ? text : "";
     const auto used = f->send (event);
     if (Frame::current != nullptr)
