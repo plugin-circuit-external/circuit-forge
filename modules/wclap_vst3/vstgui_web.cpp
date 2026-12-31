@@ -299,6 +299,7 @@ public:
         auto sweep = isFull ? 2.0 * M_PI : std::fmod (clockwise ? end - start : start - end, 2.0 * M_PI);
         if (sweep < 0.0)
             sweep += 2.0 * M_PI;
+        sweep = std::max (sweep, 1e-4); // a canvas leaves out what has no length, macOS draws its round ends: a knob at zero is a dot
         const CPoint first (r.getCenter().x + rx * std::cos (start), r.getCenter().y + ry * std::sin (start));
         add (data.empty() ? 0 : 1, { first });
         curves (r, start, clockwise ? sweep : -sweep);
