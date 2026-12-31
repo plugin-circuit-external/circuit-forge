@@ -1,9 +1,11 @@
 # Plugins made with Steinberg's SDK and VSTGUI for WebAssembly, see docs/vst3.md. The SDK is the kit's own (scripts/fetch-vst3.sh),
 # whatever version the plugin names: from 3.8.0 on it is under the MIT licence.
 #
-#   circuit_forge_vst3_module(<target> BUNDLE <dir> ID <CLAP id> SIZE <width> <height> [DESCRIPTION <text>] [FEATURES <feature>...])
+#   circuit_forge_vst3_module(<target> BUNDLE <dir> ID <CLAP id> SIZE <width> <height> [DESCRIPTION <text>] [FEATURES <feature>...]
+#           [NO_EDITOR <class name>...])
 #       <target> holds the plugin's sources, also its factory. SIZE is the editor's, until it opens. FEATURES are added to those
-#       that follow from the plugin's own categories.
+#       that follow from the plugin's own categories. NO_EDITOR are the effects of the factory whose createView() gives none: they
+#       get the kit's own page. A plugin without any editor names all of its effects and leaves circuit_forge_vst3_editor() out.
 #   circuit_forge_vst3_editor(<target> BUNDLE <dir> [PAGE <index.html>] [RESOURCES <file>...])
 #       <target> holds the same sources: the page runs the plugin's controller. RESOURCES are found by their names: the .uidesc
 #       files, pictures and fonts of the original's smtg_target_add_plugin_resources().
@@ -69,19 +71,25 @@ function(_circuit_forge_vst3_common target)
 endfunction()
 
 function(circuit_forge_vst3_module target)
-    cmake_parse_arguments(ARG "" "BUNDLE;ID;DESCRIPTION" "SIZE;FEATURES" ${ARGN})
+    cmake_parse_arguments(ARG "" "BUNDLE;ID;DESCRIPTION" "SIZE;FEATURES;NO_EDITOR" ${ARGN})
     if(NOT ARG_ID OR NOT ARG_SIZE)
         message(FATAL_ERROR "circuit_forge_vst3_module needs ID and SIZE")
     endif()
+    list(TRANSFORM ARG_NO_EDITOR REPLACE "(.+)" "\"\\1\"," OUTPUT_VARIABLE noEditor)
+    list(JOIN noEditor " " noEditor)
     _circuit_forge_vst3_common(${target})
     target_sources(${target} PRIVATE "${_wclap_vst3}/plugin.cpp" "${_wclap_vst3}/vstgui_none.cpp")
     list(GET ARG_SIZE 0 width)
     list(GET ARG_SIZE 1 height)
     list(JOIN ARG_FEATURES "," features)
     set_property(SOURCE "${_wclap_vst3}/plugin.cpp" APPEND PROPERTY COMPILE_DEFINITIONS WCLAP_VST3_ID="${ARG_ID}" WCLAP_VST3_DESCRIPTION="${ARG_DESCRIPTION}"
-        WCLAP_VST3_FEATURES="${features}" WCLAP_VST3_WIDTH=${width} WCLAP_VST3_HEIGHT=${height})
+        WCLAP_VST3_FEATURES="${features}" WCLAP_VST3_WIDTH=${width} WCLAP_VST3_HEIGHT=${height}
+        "WCLAP_VST3_NO_EDITOR=${noEditor}")
     target_include_directories(${target} PRIVATE "${CIRCUIT_FORGE_CLAP}")
     circuit_forge_module(${target} BUNDLE "${ARG_BUNDLE}")
+    if(ARG_NO_EDITOR)
+        circuit_forge_page(${target} BUNDLE "${ARG_BUNDLE}" NAME no-editor.html)
+    endif()
 endfunction()
 
 function(circuit_forge_vst3_editor target)

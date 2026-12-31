@@ -45,6 +45,9 @@ endif()
 `${CIRCUIT_FORGE_VST3}/public.sdk/source/vst/vstsinglecomponenteffect.cpp` to its sources. With several effects in the factory, the ids are
 `ID` and the class id.
 
+An effect whose `createView()` gives nothing gets [the kit's own page](page.md): name it in `circuit_forge_vst3_module(… NO_EDITOR "Its Name")`,
+as in the factory. The others keep their editor. If none has one, name all and leave `circuit_forge_vst3_editor()` out.
+
 ## What goes between the two
 
 - Parameters: CLAP's ids are the plugin's, values are 0..1 as in the SDK, texts come from the controller.
@@ -61,14 +64,16 @@ endif()
   zero, harmless on ARM, ends a WCLAP.
 - **Older VSTGUI in the plugin.** With 4.15 `CSlider` takes `{{kLeft, kHorizontal}}` instead of `kLeft | kHorizontal`.
 - **Intel intrinsics.** Look for `immintrin.h`. An `#if` that takes everything that isn't ARM for Intel needs `__wasm__` beside the ARM names.
+- **Colour profiles in PNG files.** WebKit applies them, the other browsers don't, so the picture check can fail. Seen with the SDK's
+  `note_expression_synth`. Take the profile (`iCCP`) out of the pictures.
 - **A state with nonsense in it.** Most `setState()` take any number from the file.
 
 ## Not there
 
 - OpenGL views, VSTGUI's live editor, dragging out of the window, text as a path (`createTextPath`).
 - File dialogs (`CNewFileSelector`): a plugin that loads files needs them built first, see how `docs/iplug2.md` does it.
-- More than one view of a plugin. Resizable views are **untested** beyond the size they ask for at the start, as are 64 bit processing and
-  side chains.
+- More than one view of a plugin. Resizable views are **untested** beyond the size they ask for at the start, as is 64 bit
+  processing.
 
 ## Comparing with the original
 

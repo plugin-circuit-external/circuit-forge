@@ -13,6 +13,9 @@ That is all. It works with every framework, with C and without exceptions, becau
 - **JUCE**: give `nullptr` as `editorPage`, and don't call `circuit_forge_editor()`, there is no second build then.
 - **DPF**: `DISTRHO_PLUGIN_HAS_UI 0`, as such plugins have it.
 - A port with several bundles, some with an editor: leave out `circuit_forge_editor()` for the others.
+- One bundle in which only some plugins have an editor: with `NAME no-editor.html` the page gets that name and the layer leaves every plugin
+  alone that has `clap.webview` itself. Those without an editor must not offer it. The SDK layer does this by itself (`NO_EDITOR` in
+  [vst3.md](vst3.md)).
 
 ## What it shows
 

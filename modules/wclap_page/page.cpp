@@ -150,6 +150,7 @@ struct Layer
     const clap_host_webview_t* hostWebview = nullptr;
 
     std::vector<Param> list;
+    bool keepsOwn = false; // beside plugins without an editor, one that has its own: everything only passes through
     bool hasAudioIn = false, hasAudioOut = false, hasNotesIn = false, hasNotesOut = false, onlyMidi = false;
     uint32_t width = 640, height = 400;
     std::bitset<128> keys;
@@ -312,6 +313,8 @@ struct Layer
 
     clap_process_status process (const clap_process_t& given)
     {
+        if (keepsOwn)
+            return inner->process (inner, &given);
         takeEdits (given.out_events, true);
         const auto status = processRest (given);
         applied.store (edits.read.load (std::memory_order_relaxed), std::memory_order_release);
@@ -404,6 +407,11 @@ struct Layer
         if (! inner->init (inner))
             return false;
         plugin.plugin_data = inner->plugin_data; // some set it only now
+#if CIRCUIT_FORGE_PAGE_FOR_SOME
+        keepsOwn = inner->get_extension (inner, CLAP_EXT_WEBVIEW) != nullptr;
+        if (keepsOwn)
+            return true;
+#endif
         hostParams = static_cast<const clap_host_params_t*> (host->get_extension (host, CLAP_EXT_PARAMS));
         hostWebview = static_cast<const clap_host_webview_t*> (host->get_extension (host, CLAP_EXT_WEBVIEW));
         params = static_cast<const clap_plugin_params_t*> (inner->get_extension (inner, CLAP_EXT_PARAMS));
@@ -875,6 +883,8 @@ struct Layer
 
     const void* extension (const char* id)
     {
+        if (keepsOwn)
+            return inner->get_extension (inner, id);
         if (std::strcmp (id, CLAP_EXT_GUI) == 0)
             return &gui;
         if (std::strcmp (id, CLAP_EXT_WEBVIEW) == 0)
@@ -902,7 +912,7 @@ const clap_plugin_state_t Layer::state {
 const clap_plugin_webview_t Layer::webview {
     [] (const clap_plugin_t*, char* uri, uint32_t capacity)
     {
-        static constexpr char page[] = "/ui/index.html";
+        static constexpr char page[] = CIRCUIT_FORGE_PAGE;
         if (uri != nullptr && capacity > 0)
             std::snprintf (uri, capacity, "%s", page);
         return (int32_t) sizeof (page);

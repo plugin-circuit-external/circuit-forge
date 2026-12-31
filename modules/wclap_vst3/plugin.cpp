@@ -204,6 +204,7 @@ struct Class
 {
     PClassInfo2 info;
     std::string id, url;
+    bool hasEditor = true;
     std::vector<std::string> featureTexts;
     std::vector<const char*> features;
     clap_plugin_descriptor_t descriptor {};
@@ -1540,6 +1541,7 @@ const void* PluginClap::getExtension (const char* id) const
     if (is (CLAP_EXT_TIMER_SUPPORT)) return &Extensions::timer;
     if (is (CLAP_EXT_LATENCY))       return &Extensions::latency;
     if (is (CLAP_EXT_TAIL))          return &Extensions::tail;
+    if (! type.hasEditor)            return nullptr; // wclap_page adds them
     if (is (CLAP_EXT_WEBVIEW))       return &Extensions::webview;
     if (is (CLAP_EXT_GUI))           return &Extensions::gui;
     return nullptr;
@@ -1612,6 +1614,8 @@ bool initModule()
         if (c->info.vendor[0] == 0)
             copyText (c->info.vendor, sizeof (c->info.vendor), factoryInfo.vendor);
         c->url = factoryInfo.url;
+        for (const char* name : { WCLAP_VST3_NO_EDITOR "" }) // names, each with a comma behind it
+            c->hasEditor &= std::strcmp (name, c->info.name) != 0;
         setFeatures (*c);
         classes.push_back (std::move (c));
     }
