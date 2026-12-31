@@ -7,6 +7,7 @@
 */
 
 #include "common.h"
+#include "../wclap_juce/page_queue.h"
 
 #include "pluginterfaces/vst/ivstevents.h"
 #include "pluginterfaces/vst/ivstmidicontrollers.h"
@@ -321,6 +322,8 @@ private:
         int index;
         double newValue;
         uint32_t pageState = 0; // see ReadReceipts
+
+        bool isValue() const { return type == value; }
     };
 
     static PluginClap& self (const clap_plugin_t* p) { return *static_cast<PluginClap*> (p->plugin_data); }
@@ -472,7 +475,7 @@ private:
     double sampleRate = 44100.0;
 
     // between the threads
-    Ring<PageEvent, 1024> pageEvents;   // main -> audio
+    juce::webclap::PageQueue<PageEvent, 1024> pageEvents; // main -> audio
     Ring<Message*, 256> audioMessages;  // audio -> main
     std::atomic<bool> anyForMain { false }, callbackPending { false };
 
@@ -1253,6 +1256,8 @@ void PluginClap::takeOutputParameters (const clap_output_events_t* list)
 //==============================================================================
 void PluginClap::runMainThread()
 {
+    if (pageEvents.pushWaiting() && hostParams != nullptr)
+        hostParams->request_flush (host);
     TickTimer::tick();
     for (Message* m = nullptr; audioMessages.pop (m);)
     {
@@ -1425,8 +1430,8 @@ bool PluginClap::loadState (const clap_istream_t& stream)
 
 void PluginClap::sendSnapshot()
 {
-    receipts.sending();
-    protocol::Writer w (protocol::snapshot);
+    const auto number = receipts.sending();
+    protocol::Writer w (protocol::snapshot, 0, number);
     w.put (pageClass, sizeof (TUID));
     w.u32 ((uint32_t) numParameters);
     for (int i = 0; i < numParameters; ++i)
@@ -1457,7 +1462,7 @@ bool PluginClap::receive (const void* data, size_t size)
     protocol::Reader r (data, size);
     const auto frame = r.get<uint8_t>();
     r.get<uint8_t>();
-    r.get<uint16_t>();
+    const auto number = r.get<uint16_t>();
     if (! r.ok)
         return false;
 
@@ -1494,7 +1499,7 @@ bool PluginClap::receive (const void* data, size_t size)
         }
 
         case protocol::read:
-            receipts.read();
+            receipts.read (number);
             break;
 
         case message:

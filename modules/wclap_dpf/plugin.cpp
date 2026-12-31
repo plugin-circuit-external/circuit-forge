@@ -19,6 +19,7 @@
 #include "plugin.h"
 
 #include "../wclap_juce/page_notes.h"
+#include "../wclap_juce/page_queue.h"
 #include "../wclap_juce/protocol.h"
 
 #include <clap/clap.h>
@@ -75,38 +76,6 @@ namespace protocol = juce::webclap::protocol;
 
 const clap_plugin_descriptor_t* getDescriptor();
 
-/** One producer, one consumer, no locks. */
-template <typename T, size_t capacity>
-class Ring
-{
-public:
-    bool push (const T& value)
-    {
-        const auto w = writeIndex.load (std::memory_order_relaxed);
-        if (w - readIndex.load (std::memory_order_acquire) == capacity)
-            return false;
-        items[w % capacity] = value;
-        writeIndex.store (w + 1, std::memory_order_release);
-        return true;
-    }
-
-    bool pop (T& value)
-    {
-        const auto r = readIndex.load (std::memory_order_relaxed);
-        if (r == writeIndex.load (std::memory_order_acquire))
-            return false;
-        value = items[r % capacity];
-        readIndex.store (r + 1, std::memory_order_release);
-        return true;
-    }
-
-    bool isEmpty() const { return readIndex.load (std::memory_order_acquire) == writeIndex.load (std::memory_order_acquire); }
-
-private:
-    std::array<T, capacity> items {};
-    std::atomic<size_t> writeIndex { 0 }, readIndex { 0 };
-};
-
 void copyText (char* destination, size_t size, const char* text)
 {
     std::strncpy (destination, text, size - 1);
@@ -150,6 +119,8 @@ private:
         uint32_t index;
         float newValue;
         uint32_t pageState = 0; // see ReadReceipts
+
+        bool isValue() const { return type == value; }
     };
 
     struct Parameter
@@ -214,7 +185,7 @@ private:
     /** Any thread. Also after a flush: without audio no block would bring the host's values to the page. */
     void requestMainThread()
     {
-        if (timerId == CLAP_INVALID_ID && (pageOpen || stateDirty) && ! callbackPending.exchange (true))
+        if (timerId == CLAP_INVALID_ID && (pageOpen || stateDirty || pageEvents.isWaiting()) && ! callbackPending.exchange (true))
             host->request_callback (host);
     }
 
@@ -253,7 +224,7 @@ private:
 #endif
 
     // between the threads
-    Ring<PageEvent, 1024> pageEvents; // main -> audio
+    juce::webclap::PageQueue<PageEvent, 1024> pageEvents; // main -> audio
     juce::webclap::PageNotes pageNotes; // main -> audio
     std::atomic<bool> anyForHost { false }, anyForPage { false }, callbackPending { false }, stateDirty { false };
     protocol::ReadReceipts receipts;
@@ -958,6 +929,8 @@ bool PluginClap::requestParameterValue (uint32_t index, float value)
 //==============================================================================
 void PluginClap::runMainThread()
 {
+    if (pageEvents.pushWaiting() && hostParams != nullptr)
+        hostParams->request_flush (host);
 #if DISTRHO_PLUGIN_WANT_LATENCY
     if (exporter->getLatency() != latency)
     {
@@ -1152,8 +1125,8 @@ void PluginClap::addStates ([[maybe_unused]] protocol::Writer& w)
 
 void PluginClap::sendSnapshot()
 {
-    receipts.sending();
-    protocol::Writer all (protocol::state), w (protocol::snapshot);
+    const auto number = receipts.sending();
+    protocol::Writer all (protocol::state), w (protocol::snapshot, 0, number);
     addStates (all);
 
     w.u32 (numParameters);
@@ -1173,7 +1146,7 @@ bool PluginClap::receive (const void* data, size_t size)
     protocol::Reader r (data, size);
     const auto type = r.get<uint8_t>();
     r.get<uint8_t>();
-    r.get<uint16_t>();
+    const auto number = r.get<uint16_t>();
     if (! r.ok)
         return false;
     const auto rest = (size_t) (r.end - r.p);
@@ -1228,7 +1201,7 @@ bool PluginClap::receive (const void* data, size_t size)
         }
 
         case protocol::read:
-            receipts.read();
+            receipts.read (number);
             break;
 
         case protocol::resize:

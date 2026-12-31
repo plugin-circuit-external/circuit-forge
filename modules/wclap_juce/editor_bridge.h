@@ -30,6 +30,7 @@
 #include <map>
 #include <set>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace juce::webclap
@@ -143,7 +144,7 @@ public:
         protocol::Reader r (data, size);
         const auto type = r.get<uint8>();
         const auto flags = r.get<uint8>();
-        r.get<uint16>();
+        const auto number = r.get<uint16>();
 
         if (! r.ok)
             return;
@@ -165,7 +166,7 @@ public:
 
             case protocol::state:
                 applyState (r.p, (size_t) (r.end - r.p));
-                ++statesToConfirm;
+                confirm (number);
                 break;
 
             case protocol::snapshot:
@@ -190,7 +191,7 @@ public:
                     needsSync = true; // the DSP side knows nothing yet: seed it from the stand-in
 
                 ++snapshotsReceived;
-                ++statesToConfirm;
+                confirm (number);
                 break;
             }
 
@@ -263,8 +264,8 @@ public:
         pendingValue.clear();
 
         // Not before the values above: some were set before the state arrived
-        for (; statesToConfirm > 0; --statesToConfirm)
-            emit (protocol::Writer (protocol::read));
+        if (std::exchange (hasStateToConfirm, false))
+            emit (protocol::Writer (protocol::read, 0, stateToConfirm));
 
         if (settling)
         {
@@ -358,7 +359,10 @@ private:
     {
         // The DSP side tells every page of every change, also this page's own: a value this page is dragging or
         // has not sent yet is newer than what comes back. Unless a state has replaced it here, then it comes back for that
-        if ((activeGestures.count (id) > 0 && ! isReturned) || pendingValue.count (id) > 0)
+        if (activeGestures.count (id) > 0 && ! isReturned)
+            return;
+        // Not only pendingValue: a gesture may have come after the value
+        if (std::any_of (pending.begin(), pending.end(), [id] (const Event& e) { return e.id == id && ! e.isGesture; }))
             return;
 
         if (auto* parameter = findParameter (id))
@@ -381,6 +385,14 @@ private:
             if (onRemoteValue)
                 onRemoteValue (id, value);
         }
+    }
+
+    /** At once, not with the next picture: values that come in the same go as the state are newer than all that was set here before. */
+    void confirm (uint16 number)
+    {
+        hasStateToConfirm = true;
+        stateToConfirm = number;
+        flush();
     }
 
     void applyState (const void* data, size_t size)
@@ -462,7 +474,8 @@ private:
     static constexpr uint32 settleMilliseconds = 300;
     bool applyingRemote = false, stateChanged = false, needsSync = false;
     int snapshotsReceived = 0;
-    int statesToConfirm = 0;
+    bool hasStateToConfirm = false;
+    uint16 stateToConfirm = 0;
     protocol::SentValues sentValues;
 };
 

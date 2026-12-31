@@ -419,7 +419,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_from_module (const uint8_t* data, size_t siz
 {
     protocol::Reader r (data, size);
     const auto type = r.get<uint8_t>(), flags = r.get<uint8_t>();
-    r.get<uint16_t>();
+    const auto number = r.get<uint16_t>();
     if (! r.ok)
         return;
 
@@ -447,7 +447,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_from_module (const uint8_t* data, size_t siz
         // The state may give the editor another size
         if (isFirst)
             createEditor();
-        send (protocol::Writer (protocol::read));
+        send (protocol::Writer (protocol::read, 0, number));
     }
     else if (type == protocol::param)
     {

@@ -262,7 +262,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_vst3_receive (const uint8_t* data, size_t size)
 {
     protocol::Reader r (data, size);
     const auto type = r.get<uint8_t>(), flags = r.get<uint8_t>();
-    r.get<uint16_t>();
+    const auto number = r.get<uint16_t>();
     if (! r.ok || (! isLoaded && type != protocol::snapshot))
         return;
 
@@ -293,7 +293,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_vst3_receive (const uint8_t* data, size_t size)
             editor().open();
             EM_ASM ({ Module["uiCreated"]() });
         }
-        send (protocol::Writer (protocol::read));
+        send (protocol::Writer (protocol::read, 0, number));
     }
     else if (type == protocol::param)
     {

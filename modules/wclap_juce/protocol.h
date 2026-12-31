@@ -2,7 +2,7 @@
     juce_webclap: the split-UI message protocol, shared by the UI side (juce_webclap_bridge.h) and the DSP side
     (juce_webclap_clap.cpp). See PLAN.md, "Message protocol".
 
-    Frames are little endian: u8 type, u8 flags, u16 reserved, payload.
+    Frames are little endian: u8 type, u8 flags, u16 number (of a state, else 0), payload.
 
         hello     UI -> DSP   u32 protocol version: from 2 on the page answers every snapshot and state with read
         snapshot  DSP -> UI   u32 count, count * (u32 clapId, f64 value), u32 stateSize, state bytes
@@ -21,8 +21,8 @@
         programs  DSP -> UI   u32 height, u32 current, u32 count, count * (u16 length, UTF-8 bytes): the plugin's factory programs. The
                               page itself (webclap-ui.js) shows a menu of this height above the editor, and exchanges the choice
                               as the parameter programId, whose value is the program's number
-        read      UI -> DSP   no payload: a snapshot or state has arrived, what comes next was done with it on the page (ReadReceipts).
-                              One for each, also for one the page doesn't use. See docs/own-page.md
+        read      UI -> DSP   no payload, the number is that of a snapshot or state that has arrived: what comes next was done with it on
+                              the page (ReadReceipts). One for each, also for one the page doesn't use. See docs/own-page.md
 
     Types from firstPluginType on are the port's own: what an editor needs beyond parameters and state
     (ports/ripplerx, through PageExtension and ProcessorBridge), or a whole protocol for plugins whose editor
@@ -95,15 +95,24 @@ namespace protocol
         // main thread
         void opened (uint32 pageVersion)    { answers = pageVersion >= 2; unread = 0; }
         void closed()                       { unread = 0; }
-        void read()                         { unread -= unread > 0 ? 1 : 0; }
         bool anyOnTheWay() const            { return unread > 0; }
         bool areGiven() const               { return answers; }
 
-        /** Call it before the values for the state are read. */
-        void sending()
+        /** Before the values for the state are read. Gives the number for its frame. */
+        uint16 sending()
         {
             unread += answers ? 1 : 0;
-            ++numSent;
+            return (uint16) ++numSent;
+        }
+
+        /** The page has read the state with this number, and with it all before. One from before its hello says nothing about those since. */
+        void read (uint16 number)
+        {
+            auto left = (uint32) (uint16) ((uint16) numSent.load() - number);
+            if (unread > left)
+                left += (unread - 1 - left) / 0x10000 * 0x10000; // numbers come again after 65536 states: the oldest of them
+            if (left < unread)
+                unread = left;
         }
 
         /** For a value that goes to the audio thread through a queue: the last state the page knew of, or surely another number. */
@@ -177,7 +186,7 @@ namespace protocol
 
     struct Writer
     {
-        explicit Writer (uint8 type, uint8 flags = 0) { u8 (type); u8 (flags); u16 (0); }
+        explicit Writer (uint8 type, uint8 flags = 0, uint16 number = 0) { u8 (type); u8 (flags); u16 (number); }
 
         void u8 (uint8 v)   { bytes.push_back (v); }
         void u16 (uint16 v) { put (&v, sizeof (v)); }

@@ -11,6 +11,7 @@
 // The Rust side of the page is rust/wclap_page/src/module.rs. Threads: parameter changes go through a queue to the audio
 // thread, everything else happens on the main thread. Nothing here allocates, locks or waits on the audio thread.
 
+#include "../wclap_juce/page_queue.h"
 #include "../wclap_juce/protocol.h"
 
 #include <clap/clap.h>
@@ -69,40 +70,6 @@ const clap_plugin_entry_t& innerEntry()
 }
 
 namespace protocol = juce::webclap::protocol;
-
-/** One producer, one consumer, no locks. */
-template <typename T, size_t capacity>
-class Ring
-{
-public:
-    bool push (const T& value)
-    {
-        const auto w = writeIndex.load (std::memory_order_relaxed);
-        if (w - readIndex.load (std::memory_order_acquire) == capacity)
-            return false;
-        items[w % capacity] = value;
-        writeIndex.store (w + 1, std::memory_order_release);
-        return true;
-    }
-
-    bool pop (T& value)
-    {
-        const auto r = readIndex.load (std::memory_order_relaxed);
-        if (r == writeIndex.load (std::memory_order_acquire))
-            return false;
-        value = items[r % capacity];
-        readIndex.store (r + 1, std::memory_order_release);
-        return true;
-    }
-
-    /** For discardOld(): the items pushed so far, and the ones taken out, both also after an overflow of size_t */
-    size_t numPushed() const { return writeIndex.load (std::memory_order_acquire); }
-    size_t numPopped() const { return readIndex.load (std::memory_order_relaxed); }
-
-private:
-    std::array<T, capacity> items {};
-    std::atomic<size_t> writeIndex { 0 }, readIndex { 0 };
-};
 
 /** Also right with -ffast-math, where the compiler may take std::isnan() for always false. */
 bool isNan (double value)
@@ -182,6 +149,8 @@ private:
         uint32_t index;
         double newValue;
         uint32_t pageState = 0; // see ReadReceipts
+
+        bool isValue() const { return type == value || type == quietValue; }
     };
 
     struct Parameter
@@ -257,7 +226,7 @@ private:
     /** Without a timer. Also after a flush: without audio no block would bring the host's values to the page. */
     void requestPageUpdate()
     {
-        if (timerId == CLAP_INVALID_ID && pageOpen)
+        if (timerId == CLAP_INVALID_ID && (pageOpen || pageEvents.isWaiting()))
             requestCallback();
     }
 
@@ -294,7 +263,7 @@ private:
     clap_audio_buffer_t inputs[maxPorts] {};
 
     // between the threads
-    Ring<PageEvent, maxPageEvents> pageEvents; // main -> audio
+    juce::webclap::PageQueue<PageEvent, maxPageEvents> pageEvents; // main -> audio
     std::atomic<bool> anyForPage { false }, callbackPending { false }, innerCallback { false };
     std::atomic<bool> pageOpen { false }; // written on the main thread
     std::atomic<size_t> outdated { 0 };         // values of the page before this one are older than the state it sent
@@ -661,12 +630,13 @@ void Wrapper::prepareEvents (const clap_input_events_t* events)
     while (numTaken < maxPageEvents && pageEvents.pop (taken[numTaken]))
     {
         const auto& event = taken[numTaken];
-        const auto isValue = event.type == PageEvent::value || event.type == PageEvent::quietValue;
-        if (isValue && (ptrdiff_t) (numOutdated - pageEvents.numPopped()) >= 0)
+        if (event.isValue() && (ptrdiff_t) (numOutdated - pageEvents.numPopped()) >= 0)
             continue;
         ++numTaken;
-        if (! isValue)
+        if (! event.isValue())
             continue;
+        if (auto* parameter = findParameter (event.index))
+            parameter->hostValue = event.newValue; // the host's events come after it, and can change it again
         auto& value = takenValues[numTakenValues++];
         value = {};
         value.header = { sizeof (value), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_IS_LIVE };
@@ -694,10 +664,9 @@ void Wrapper::prepareEvents (const clap_input_events_t* events)
 void Wrapper::reportPageEvents (const clap_output_events_t* events, uint32_t frame)
 {
     for (uint32_t i = 0; i < numTaken; ++i)
-        if ((taken[i].type == PageEvent::value || taken[i].type == PageEvent::quietValue) && receipts.hasSentMore (taken[i].pageState))
+        if (taken[i].isValue() && receipts.hasSentMore (taken[i].pageState))
             if (auto* parameter = findParameter (taken[i].index))
             {
-                parameter->hostValue = taken[i].newValue;
                 parameter->tellPage.sendBack();
                 anyForPage = true;
             }
@@ -758,6 +727,8 @@ void Wrapper::onMainThread()
 
 void Wrapper::runMainThread()
 {
+    if (pageEvents.pushWaiting() && hostParams != nullptr)
+        hostParams->request_flush (host);
     if (link.session == nullptr)
         return;
 
@@ -838,7 +809,7 @@ void Wrapper::endPageGestures()
 /** The whole state: it has every parameter without the host's modulation. */
 void Wrapper::sendSnapshot()
 {
-    receipts.sending();
+    const auto number = receipts.sending();
     anyForPage = false;
     for (uint32_t i = 0; i < numParameters; ++i)
         parameters[i].tellPage = false;
@@ -851,7 +822,7 @@ void Wrapper::sendSnapshot()
     } };
     state->save (inner, &stream);
 
-    protocol::Writer w (protocol::snapshot);
+    protocol::Writer w (protocol::snapshot, 0, number);
     w.u32 (0);
     w.u32 ((uint32_t) all.bytes.size() - 4);
     w.put (all.bytes.data() + 4, all.bytes.size() - 4);
@@ -879,7 +850,7 @@ bool Wrapper::loadState (const std::vector<uint8_t>& all, bool isFromPage)
 {
 #if WCLAP_RUST
     if (isFromPage)
-        outdated.store (pageEvents.numPushed(), std::memory_order_release);
+        outdated.store (pageEvents.forgetValues(), std::memory_order_release);
     isLoading = true;
 #else
     // NIH-plug believes the length at the start and ends the module when there is no memory for it
@@ -935,7 +906,7 @@ bool Wrapper::receive (const void* data, size_t size)
     protocol::Reader r (data, size);
     const auto type = r.get<uint8_t>();
     const auto flags = r.get<uint8_t>();
-    r.get<uint16_t>();
+    const auto number = r.get<uint16_t>();
     if (! r.ok)
         return false;
 
@@ -999,7 +970,7 @@ bool Wrapper::receive (const void* data, size_t size)
 #endif
 
         case protocol::read:
-            receipts.read();
+            receipts.read (number);
             break;
 
         case protocol::resize:

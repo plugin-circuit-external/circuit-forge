@@ -173,7 +173,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_iplug_receive (const uint8_t* data, size_t size)
 {
     protocol::Reader r (data, size);
     const auto type = r.get<uint8_t>(), flags = r.get<uint8_t>();
-    r.get<uint16_t>();
+    const auto number = r.get<uint16_t>();
     if (! r.ok)
         return;
 
@@ -221,7 +221,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_iplug_receive (const uint8_t* data, size_t size)
                 plugin->OnParamChange (index, kPresetRecall);
             }
         isNew ? open() : plugin->OnRestoreState();
-        send (protocol::Writer (protocol::read));
+        send (protocol::Writer (protocol::read, 0, number));
         return;
     }
     if (plugin == nullptr)

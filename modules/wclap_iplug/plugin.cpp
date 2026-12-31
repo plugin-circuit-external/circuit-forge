@@ -12,6 +12,7 @@
 #include "IPlugTimer.h"
 #include "../wclap_core/memfs.h"
 #include "../wclap_juce/page_notes.h"
+#include "../wclap_juce/page_queue.h"
 #include "../wclap_juce/protocol.h"
 #include "frames.h"
 
@@ -44,36 +45,6 @@ using namespace iplug;
 namespace protocol = juce::webclap::protocol;
 
 const clap_plugin_descriptor_t* getDescriptor();
-
-/** One producer, one consumer, no locks. */
-template <typename T, size_t capacity>
-class Ring
-{
-public:
-    bool push (const T& value)
-    {
-        const auto w = writeIndex.load (std::memory_order_relaxed);
-        if (w - readIndex.load (std::memory_order_acquire) == capacity)
-            return false;
-        items[w % capacity] = value;
-        writeIndex.store (w + 1, std::memory_order_release);
-        return true;
-    }
-
-    bool pop (T& value)
-    {
-        const auto r = readIndex.load (std::memory_order_relaxed);
-        if (r == writeIndex.load (std::memory_order_acquire))
-            return false;
-        value = items[r % capacity];
-        readIndex.store (r + 1, std::memory_order_release);
-        return true;
-    }
-
-private:
-    std::array<T, capacity> items {};
-    std::atomic<size_t> writeIndex { 0 }, readIndex { 0 };
-};
 
 void copyText (char* destination, size_t size, const char* text)
 {
@@ -194,6 +165,8 @@ private:
         int index;
         double newValue;
         uint32_t pageState = 0; // see ReadReceipts
+
+        bool isValue() const { return type == value; }
     };
 
     static PluginClap& self (const clap_plugin_t* p) { return *static_cast<PluginClap*> (p->plugin_data); }
@@ -320,7 +293,7 @@ private:
     int lastTail = 0;
 
     // between the threads
-    Ring<PageEvent, 1024> pageEvents; // main -> audio
+    juce::webclap::PageQueue<PageEvent, 1024> pageEvents; // main -> audio
     juce::webclap::PageNotes pageNotes; // main -> audio
     std::atomic<bool> anyForPage { false }, callbackPending { false };
     protocol::ReadReceipts receipts;
@@ -749,6 +722,8 @@ void PluginClap::exchangeEvents (const clap_output_events_t* events, uint32_t la
 //==============================================================================
 void PluginClap::runMainThread()
 {
+    if (pageEvents.pushWaiting() && hostParams != nullptr)
+        hostParams->request_flush (host);
     if (plugin->GetLatency() != latency)
     {
         if (active)
@@ -899,14 +874,14 @@ bool PluginClap::loadState (const clap_istream_t& stream)
 
 void PluginClap::sendSnapshot (bool withFiles)
 {
-    receipts.sending();
+    const auto number = receipts.sending();
     if (withFiles)
         for (const auto& [path, contents] : files.files)
             send (frames::makeFile (path, contents.data(), contents.size()));
 
     IByteChunk chunk;
     plugin->SerializeState (chunk);
-    protocol::Writer w (protocol::snapshot);
+    protocol::Writer w (protocol::snapshot, 0, number);
     w.u32 ((uint32_t) numParameters);
     for (int i = 0; i < numParameters; ++i)
     {
@@ -924,7 +899,7 @@ bool PluginClap::receive (const void* data, size_t size)
     protocol::Reader r (data, size);
     const auto type = r.get<uint8_t>();
     r.get<uint8_t>();
-    r.get<uint16_t>();
+    const auto number = r.get<uint16_t>();
     if (! r.ok)
         return false;
 
@@ -983,7 +958,7 @@ bool PluginClap::receive (const void* data, size_t size)
             break;
 
         case protocol::read:
-            receipts.read();
+            receipts.read (number);
             break;
 
         case protocol::resize:

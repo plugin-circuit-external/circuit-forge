@@ -1171,23 +1171,23 @@ bool Plugin::loadState (const clap_istream_t& stream)
 
 void Plugin::sendState()
 {
-    receipts.sending();
+    const auto number = receipts.sending();
     for (size_t i = 0; i < numParameters; ++i)
         parameters[i].tellPage.beforeState(); // the plugin may have set some while it loaded
     juce::MemoryBlock block;
     processor->getStateInformation (block);
-    protocol::Writer w (protocol::state);
+    protocol::Writer w (protocol::state, 0, number);
     w.put (block.getData(), block.getSize());
     send (w);
 }
 
 void Plugin::sendSnapshot()
 {
-    receipts.sending();
+    const auto number = receipts.sending();
     juce::MemoryBlock block;
     processor->getStateInformation (block);
 
-    protocol::Writer w (protocol::snapshot);
+    protocol::Writer w (protocol::snapshot, 0, number);
     w.u32 ((uint32_t) numParameters);
     for (size_t i = 0; i < numParameters; ++i)
     {
@@ -1205,7 +1205,7 @@ bool Plugin::receive (const void* data, size_t size)
     protocol::Reader r (data, size);
     const auto type = r.get<uint8_t>();
     r.get<uint8_t>();
-    r.get<uint16_t>();
+    const auto number = r.get<uint16_t>();
     if (! r.ok)
         return false;
 
@@ -1258,7 +1258,7 @@ bool Plugin::receive (const void* data, size_t size)
             break;
 
         case protocol::read:
-            receipts.read();
+            receipts.read (number);
             break;
 
         case protocol::resize:
