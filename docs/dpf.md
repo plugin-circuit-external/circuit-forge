@@ -143,6 +143,9 @@ DGL's `OpenGL3.cpp` for OpenGL ES 2, so the page needs WebGL 1. `UI gles3` selec
   few times a second at most, so that messages still get answers. DGL draws only after `repaint()`.
 - **Input.** DPF puts its handlers on the canvas (mouse, wheel, keys, focus, touch). Dragging goes on outside of the page. The page
   takes all keys except F5, F12 and Ctrl or Cmd with R, W, T, L, Q, N. Touch is DPF's own code, **untested**.
+- **Text.** `onCharacterInput` gets whole characters, also those typed with AltGr or Option and those of an input method. On a Mac the UI
+  sees Cmd as Ctrl. Ctrl or Cmd with V comes with the browser's paste event: the UI gets the key once `getClipboard()` has the text. Pasting
+  from a menu gives only what was copied or pasted in the editor before.
 - **Resize.** With `DISTRHO_UI_USER_RESIZABLE 1` the UI follows the page. When the UI calls `setSize`, the page asks the host for that
   size in CSS pixels. With 0 the size is the UI's own and the host is told once.
 - **High DPI.** `getScaleFactor()` is `devicePixelRatio`, the canvas has physical pixels, and mouse positions are physical too, as DPF
@@ -175,6 +178,8 @@ DGL's `OpenGL3.cpp` for OpenGL ES 2, so the page needs WebGL 1. `UI gles3` selec
 | `dgl/src/OpenGL3.cpp:755` | rotation of `ImageKnob` was a `TODO` in the OpenGL 3 variant | computes the turned corners as the OpenGL 2 variant does |
 | `dgl/src/OpenGL3.cpp:793` | a knob switched blending off for everything after it | removed |
 | `dgl/src/OpenGL3.cpp:982` | blending was not on for the first image; widgets were too small with automatic scaling | blending on, size divided by the automatic scale factor |
+| `dgl/src/pugl-extra/wasm.c:228` and `:302` | only ASCII without Alt was text: no "ä", no "@" on a German keyboard | the page's script finds the text and calls `wclap_dpf_text` |
+| `dgl/src/pugl-extra/wasm.c:1097` | `getClipboard()` knew only what the editor itself had copied, and not its size | the page's script calls `wclap_dpf_paste` with the paste event's text |
 | `dgl/src/pugl-extra/wasm.c:641` | Emscripten no longer fills `canvasX/Y` of wheel events: always 0 | `clientX/Y`, times the scale factor |
 | `dgl/src/pugl-extra/wasm.c:662` | `deltaMode` was ignored: a mouse wheel in Firefox counts lines | a line is 33 pixels, a page 800 |
 

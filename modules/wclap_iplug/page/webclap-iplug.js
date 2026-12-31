@@ -42,7 +42,7 @@ function startWebclapIplug({onReady, onError} = {}) {
     window.addEventListener("resize", resized)
 
     // Mouse, pen and touch
-    const isMac = /Mac/.test(navigator.platform)
+    const isMac = /Mac|iP/.test(navigator.platform)
     const isRight = e => e.button === 2 || isMac && e.button === 0 && e.ctrlKey // as on a Mac
     const held = new Map() // pointerId -> 1 left, 2 right
     const mods = e => (e.shiftKey ? 4 : 0) | (e.metaKey || e.ctrlKey ? 8 : 0) | (e.altKey ? 16 : 0)
@@ -81,18 +81,46 @@ function startWebclapIplug({onReady, onError} = {}) {
         guarded(() => module._wclap_iplug_wheel(e.clientX - r.left, e.clientY - r.top, mods(e), -pixels / 100))
     }, {passive: false})
 
+    // The text that a key types, empty for shortcuts. AltGr is Ctrl and Alt on Windows, Option is Alt on a Mac: what they type is
+    // text. Input methods and dead keys that need more than one key are done in "compositionend"
+    const typedText = e => {
+        const isAltGr = !isMac && e.getModifierState("AltGraph")
+        if (e.metaKey || e.ctrlKey && !isAltGr || e.altKey && !isAltGr && !isMac) return ""
+        return [...e.key].length === 1 || !/^[A-Z][A-Za-z0-9]+$/.test(e.key) ? e.key : "" // Firefox: "^x" for a dead key that doesn't fit
+    }
+    const isComposing = e => e.isComposing || e.keyCode === 229 // the input method has this key
+
     // Keys. What the plugin doesn't use stays the browser's and the host's
     const key = isDown => e => {
-        if (e.isComposing || document.querySelector("dialog[open]") || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key)) return
-        const text = e.key.length === 1 || /^[^\x00-\x7f]+$/.test(e.key) ? e.key : ""
-        if (guarded(() => withText(text, p => module._wclap_iplug_key(isDown, p, e.keyCode, mods(e))))) e.preventDefault()
+        if (isComposing(e) || document.querySelector("dialog[open]") || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key)) return
+        // iPlug2 takes a text with Ctrl for a shortcut
+        const typed = [...typedText(e)], texts = typed.length ? typed : [[...e.key].length === 1 ? e.key : ""], bits = typed.length ? mods(e) & 4 : mods(e)
+        for (const text of texts)
+            if (guarded(() => withText(text, p => module._wclap_iplug_key(isDown, p, e.keyCode, bits)))) e.preventDefault()
     }
     window.addEventListener("keydown", key(true))
     window.addEventListener("keyup", key(false))
+    window.addEventListener("compositionend", e => guarded(() => {
+        for (const text of e.data) for (const isDown of [true, false]) withText(text, p => module._wclap_iplug_key(isDown, p, 0, 0))
+    }))
     document.addEventListener("paste", e => {
         const text = e.clipboardData && e.clipboardData.getData("text/plain")
         if (text) guarded(() => withText(text, p => module._wclap_iplug_paste(p)))
     })
+
+    // A frame may lack the permission to write to the clipboard, but may still answer a copy command
+    const copyText = text => {
+        const byCommand = () => {
+            const answer = e => {
+                e.preventDefault()
+                e.clipboardData.setData("text/plain", text)
+            }
+            document.addEventListener("copy", answer)
+            document.execCommand("copy")
+            document.removeEventListener("copy", answer)
+        }
+        navigator.clipboard ? navigator.clipboard.writeText(text).catch(byCommand) : byCommand()
+    }
 
     // Files
     const takeFiles = async (files, dropped, x, y) => {
@@ -162,7 +190,7 @@ function startWebclapIplug({onReady, onError} = {}) {
     }
 
     createWebclapUI({
-        canvas, chooseFiles, showMessage,
+        canvas, chooseFiles, showMessage, copyText,
         print: () => {},
         printErr: text => console.log(text),
         toHost: bytes => window.parent.postMessage(bytes.buffer, "*", [bytes.buffer]),

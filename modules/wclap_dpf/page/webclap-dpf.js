@@ -55,10 +55,51 @@ function startWebclapDpf({highDpi = true, onReady, onError} = {}) {
         // Ctrl and click is the context menu on a Mac: without this, such a drag ends at the page's edge
         canvas.setPointerCapture(e.pointerId)
     })
-    // The browser keeps its own shortcuts, and undo and redo in the host's window stay the host's
+
+    // Keys go from DGL's listener to the UI, their text comes from here. An editor whose DGL has no such function (another
+    // patch than the kit's) finds the text itself and can't paste
+    const isMac = /Mac|iP/.test(navigator.platform)
+    // The text that a key types, empty for shortcuts. AltGr is Ctrl and Alt on Windows, Option is Alt on a Mac: what they type is
+    // text. Input methods and dead keys that need more than one key are done in "compositionend"
+    const typedText = e => {
+        const isAltGr = !isMac && e.getModifierState("AltGraph")
+        if (e.metaKey || e.ctrlKey && !isAltGr || e.altKey && !isAltGr && !isMac) return ""
+        return [...e.key].length === 1 || !/^[A-Z][A-Za-z0-9]+$/.test(e.key) ? e.key : "" // Firefox: "^x" for a dead key that doesn't fit
+    }
+    const isComposing = e => e.isComposing || e.keyCode === 229 // the input method has this key
+    const withText = (text, f) => guarded(() => {
+        const bytes = new TextEncoder().encode(text + "\0"), p = module._malloc(bytes.length)
+        module.HEAPU8.set(bytes, p)
+        f(p)
+        module._free(p)
+    })
+    const type = (text, isRepeat) => { if (text && module && module._wclap_dpf_text) withText(text, p => module._wclap_dpf_text(p, isRepeat)) }
+    // Before DGL's listener. The browser keeps its own shortcuts, and undo and redo in the host's window stay the host's
     window.addEventListener("keydown", e => {
-        if (e.key === "F5" || e.key === "F12" || (e.metaKey || e.ctrlKey) && /^[rwtlqn]$/i.test(e.key)) e.stopImmediatePropagation()
+        const isShortcut = e.metaKey || e.ctrlKey, isPaste = isShortcut && /^v$/i.test(e.key) && module && module._wclap_dpf_paste
+        if (e.key === "F5" || e.key === "F12" || isShortcut && /^[rwtlqn]$/i.test(e.key) || isPaste || isComposing(e)) e.stopImmediatePropagation()
     }, true)
+    // After it
+    window.addEventListener("keydown", e => { if (e.target === canvas) type(typedText(e), e.repeat) })
+    window.addEventListener("compositionend", e => type(e.data, false))
+    document.addEventListener("paste", e => {
+        if (!module || !module._wclap_dpf_paste) return
+        e.preventDefault()
+        withText(e.clipboardData.getData("text/plain"), p => module._wclap_dpf_paste(p))
+    })
+    // A frame may lack the permission to write to the clipboard, but may still answer a copy command
+    const copyText = text => {
+        const byCommand = () => {
+            const answer = e => {
+                e.preventDefault()
+                e.clipboardData.setData("text/plain", text)
+            }
+            document.addEventListener("copy", answer)
+            document.execCommand("copy")
+            document.removeEventListener("copy", answer)
+        }
+        navigator.clipboard ? navigator.clipboard.writeText(text).catch(byCommand) : byCommand()
+    }
 
     // Another screen or zoom level: the page can keep its size, so there may be no resize event
     const watchScale = () => matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", () => {
@@ -87,7 +128,7 @@ function startWebclapDpf({highDpi = true, onReady, onError} = {}) {
     }
 
     createWebclapUI({
-        canvas,
+        canvas, copyText,
         print: () => {}, // DPF's web backend logs every call
         printErr: text => console.log(text),
         toHost: bytes => window.parent.postMessage(bytes.buffer, "*", [bytes.buffer]),

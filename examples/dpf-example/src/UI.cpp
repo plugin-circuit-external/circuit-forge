@@ -2,6 +2,8 @@
 #include "ImageWidgets.hpp"
 
 #include <cstdlib>
+#include <cstring>
+#include <string>
 #include <vector>
 
 START_NAMESPACE_DISTRHO
@@ -65,9 +67,10 @@ protected:
         repaint();
     }
 
-    void stateChanged(const char*, const char* value) override
+    void stateChanged(const char* key, const char* value) override
     {
-        clicks = std::atoi(value);
+        if (std::strcmp(key, "clicks") == 0) clicks = std::atoi(value);
+        else typed = value;
         repaint();
     }
 
@@ -83,7 +86,7 @@ protected:
         text(80, 160, "Gain", nullptr);
         text(190, 160, "Drive", nullptr);
         text(getWidth() / 2.f, 25, "DPF Example", nullptr);
-        text(getWidth() / 2.f, 198, String("Clicks: ") + String(clicks), nullptr);
+        text(getWidth() / 2.f, 198, (typed.empty() ? "Clicks: " + std::to_string(clicks) : typed).c_str(), nullptr);
         beginPath(); // translucent: shows the page if the canvas isn't opaque
         roundedRect(30, 48, 210, 125, 8);
         fillColor(Color(255, 255, 255, 0.12f));
@@ -107,14 +110,49 @@ protected:
         return true;
     }
 
+    // A small text field, always in focus: characters, Backspace, copy and paste
+    bool onCharacterInput(const CharacterInputEvent& event) override
+    {
+        if ((event.mod & (kModifierControl | kModifierAlt)) == 0) setText(typed + event.string);
+        return true;
+    }
+
+    bool onKeyboard(const KeyboardEvent& event) override
+    {
+        if (!event.press) return false;
+        if (event.key == kKeyBackspace && !typed.empty())
+        {
+            auto end = typed.size() - 1;
+            while (end > 0 && (typed[end] & 0xc0) == 0x80) --end; // the bytes after the first of a character
+            setText(typed.substr(0, end));
+        }
+        else if (event.mod == kModifierControl && event.key == 'c')
+            setClipboard(nullptr, typed.c_str(), typed.size() + 1);
+        else if (event.mod == kModifierControl && event.key == 'v')
+        {
+            size_t size = 0;
+            if (const void* const data = getClipboard(size)) setText(typed + std::string(static_cast<const char*>(data), size));
+        }
+        else return false;
+        return true;
+    }
+
     void imageKnobDragStarted(ImageKnob* knob) override { editParameter(knob->getId(), true); }
     void imageKnobDragFinished(ImageKnob* knob) override { editParameter(knob->getId(), false); }
     void imageKnobValueChanged(ImageKnob* knob, float value) override { setParameterValue(knob->getId(), value); }
 
 private:
+    void setText(const std::string& text)
+    {
+        typed = text;
+        setState("text", typed.c_str());
+        repaint();
+    }
+
     ImageKnob gain, drive;
     float peak = 0.f;
     int clicks = 0;
+    std::string typed;
 };
 
 UI* createUI() { return new ExampleUI; }

@@ -245,6 +245,7 @@ async function openPage(browser, options) {
         let text = ""
         const clipboard = {writeText: async t => {text = String(t)}, readText: async () => text, write: async () => {}, read: async () => []}
         Object.defineProperty(Navigator.prototype, "clipboard", {configurable: true, get: () => clipboard})
+        Document.prototype.execCommand = () => false
     })
     return page
 }

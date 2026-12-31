@@ -38,7 +38,7 @@ function modifiersOf(e) {
     return (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0)
 }
 
-function translateKey(e) {
+function translateKey(e, text) {
     if (e.code in NUMPAD) {
         const ch = e.key.length === 1 ? e.key.codePointAt(0) : 0
         return [NUMPAD[e.code] | EXTENDED, ch]
@@ -48,11 +48,11 @@ function translateKey(e) {
     if (f && +f[1] >= 1 && +f[1] <= 35) return [(0x6f + +f[1]) | EXTENDED, 0]
     if ([...e.key].length === 1) {
         const ch = e.key.codePointAt(0)
-        // With ctrl/cmd held the character is a shortcut, not text: JUCE expects the plain key code.
+        // A shortcut's character is no text: JUCE expects the plain key code.
         const code = String.fromCodePoint(ch).toLowerCase().codePointAt(0)
-        return [code, (e.ctrlKey || e.metaKey) ? 0 : ch]
+        return [code, text ? ch : 0]
     }
-    return null // modifiers alone, dead keys, IME composition
+    return null // modifiers alone, dead keys
 }
 
 // Keys the browser should keep, so a plugin window cannot trap the user. Undo and redo are the host's: a plugin's
@@ -165,6 +165,20 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
         setTimeout(() => URL.revokeObjectURL(link.href), 60000)
     }
 
+    // A frame may lack the permission to write to the clipboard, but may still answer a copy command
+    const copyText = text => {
+        const byCommand = () => {
+            const answer = e => {
+                e.preventDefault()
+                e.clipboardData.setData("text/plain", text)
+            }
+            document.addEventListener("copy", answer)
+            document.execCommand("copy")
+            document.removeEventListener("copy", answer)
+        }
+        navigator.clipboard ? navigator.clipboard.writeText(text).catch(byCommand) : byCommand()
+    }
+
     worker.onmessage = event => {
         const m = event.data
         switch (m.type) {
@@ -186,7 +200,7 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
             // runs in the worker), so it took it from the browser; hosts that show the window in a scrolling view
             // can scroll by it. Not part of WebCLAP: other hosts ignore the message.
             case "unusedWheel": window.parent.postMessage({webclapWheel: m.dom}, "*"); break
-            case "copyText": navigator.clipboard && navigator.clipboard.writeText(m.text).catch(() => {}); break
+            case "copyText": copyText(m.text); break
             case "openLink": window.open(m.link, "_blank", "noopener"); break // a host's webview may ignore it
             case "textInput": break // desktop keyboards deliver text through key events
             case "progress": onProgress && onProgress(m); break
@@ -246,17 +260,38 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
 
     // Keyboard
     canvas.tabIndex = 0
+    const isMac = /Mac|iP/.test(navigator.platform)
+    // The text that a key types, empty for shortcuts. AltGr is Ctrl and Alt on Windows, Option is Alt on a Mac: what they type is
+    // text. Input methods and dead keys that need more than one key are done in "compositionend"
+    const typedText = e => {
+        const isAltGr = !isMac && e.getModifierState("AltGraph")
+        if (e.metaKey || e.ctrlKey && !isAltGr || e.altKey && !isAltGr && !isMac) return ""
+        return [...e.key].length === 1 || !/^[A-Z][A-Za-z0-9]+$/.test(e.key) ? e.key : "" // Firefox: "^x" for a dead key that doesn't fit
+    }
+    const isComposing = e => e.isComposing || e.keyCode === 229 // the input method has this key
     const key = (down, e) => {
-        if (e.isComposing || isBrowserShortcut(e)) return
-        const translated = translateKey(e)
-        if (translated) post({type: "key", down, code: translated[0], char: down ? translated[1] : 0, modifiers: modifiersOf(e)})
+        if (isComposing(e) || isBrowserShortcut(e) || (e.metaKey || e.ctrlKey) && /^v$/i.test(e.key)) return // v comes as paste
+        const text = typedText(e), translated = translateKey(e, text)
+        if (translated) post({type: "key", down, code: translated[0], char: down ? translated[1] : 0, modifiers: text ? modifiersOf(e) & 1 : modifiersOf(e)})
+        else if (down) type(text)
         e.preventDefault()
+    }
+    const type = text => {
+        for (const c of text) for (const down of [true, false]) post({type: "key", down, code: c.codePointAt(0), char: down ? c.codePointAt(0) : 0, modifiers: 0})
     }
     canvas.addEventListener("keydown", e => key(true, e))
     canvas.addEventListener("keyup", e => key(false, e))
     canvas.addEventListener("focus", () => post({type: "focus", focused: true}))
     canvas.addEventListener("blur", () => post({type: "focus", focused: false}))
-    window.addEventListener("paste", e => post({type: "clipboard", text: e.clipboardData.getData("text/plain")}))
+    canvas.addEventListener("compositionend", e => type(e.data))
+    // The text comes with this event only, after the key
+    window.addEventListener("paste", e => {
+        const text = e.clipboardData.getData("text/plain")
+        if (text) post({type: "clipboard", text})
+        if (document.activeElement !== canvas) return // a field of the page
+        e.preventDefault()
+        for (const down of [true, false]) post({type: "key", down, code: "v".charCodeAt(0), char: 0, modifiers: down ? 2 : 0})
+    })
 
     // Device pixel ratio changes (moving between screens, browser zoom)
     const watchPixelRatio = () => {

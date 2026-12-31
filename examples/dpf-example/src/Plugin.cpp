@@ -2,13 +2,14 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstring>
 
 START_NAMESPACE_DISTRHO
 
 class ExamplePlugin : public Plugin
 {
 public:
-    ExamplePlugin() : Plugin(kParameterCount, 0, 1) {}
+    ExamplePlugin() : Plugin(kParameterCount, 0, 2) {}
 
 protected:
     const char* getLabel() const override { return "DpfExample"; }
@@ -44,13 +45,13 @@ protected:
     float getParameterValue(uint32_t index) const override { return values[index]; }
     void setParameterValue(uint32_t index, float value) override { values[index] = value; }
 
-    void initState(uint32_t, State& state) override
+    void initState(uint32_t index, State& state) override
     {
-        state.key = "clicks";
-        state.defaultValue = "0";
+        state.key = index == 0 ? "clicks" : "text";
+        state.defaultValue = index == 0 ? "0" : "";
     }
-    String getState(const char*) const override { return clicks; }
-    void setState(const char*, const char* value) override { clicks = value; }
+    String getState(const char* key) const override { return std::strcmp(key, "clicks") == 0 ? clicks : text; }
+    void setState(const char* key, const char* value) override { (std::strcmp(key, "clicks") == 0 ? clicks : text) = value; }
 
     void run(const float** inputs, float** outputs, uint32_t frames) override
     {
@@ -67,7 +68,7 @@ protected:
 
 private:
     std::atomic<float> values[kParameterCount] { 0.f, 0.2f, 0.f };
-    String clicks { "0" };
+    String clicks { "0" }, text;
 };
 
 Plugin* createPlugin() { return new ExamplePlugin; }

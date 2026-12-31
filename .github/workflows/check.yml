@@ -38,6 +38,10 @@ jobs:
         run: DPF="$PWD/DPF" JOBS=$(nproc) circuit-forge/scripts/build-port.sh circuit-forge/examples/dpf-example
       - name: Check
         run: circuit-forge/scripts/check-port.sh circuit-forge/build/bundles/dpf-example.wclap
+      - name: Umlauts, AltGr, input methods, copy and paste in editors
+        run: |
+          for bin in circuit-forge/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$PWD/$bin:$PATH; done
+          xvfb-run -a node circuit-forge/tools/web-check/text.mjs circuit-forge/build/bundles/dpf-example.wclap
       - uses: actions/upload-artifact@v4
         if: always()
         with:

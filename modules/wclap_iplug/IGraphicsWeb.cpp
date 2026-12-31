@@ -257,7 +257,7 @@ bool IGraphicsWeb::GetTextFromClipboard (WDL_String& str)
 bool IGraphicsWeb::SetTextInClipboard (const char* str)
 {
     clipboard.Set (str);
-    EM_ASM ({ if (navigator.clipboard) navigator.clipboard.writeText (UTF8ToString ($0)).catch (() => {}) }, str);
+    EM_ASM ({ Module["copyText"] (UTF8ToString ($0)) }, str);
     return true;
 }
 

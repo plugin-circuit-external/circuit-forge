@@ -44,7 +44,7 @@ function startWebclapVst3({onReady, onError} = {}) {
     }
 
     // Mouse, pen and touch: VSTGUI has one pointer
-    const isMac = /Mac/.test(navigator.platform)
+    const isMac = /Mac|iP/.test(navigator.platform)
     const mods = e => (e.shiftKey ? 1 : 0) | (e.altKey ? 2 : 0) | ((isMac ? e.metaKey : e.ctrlKey) ? 4 : 0) | ((isMac ? e.ctrlKey : e.metaKey) ? 8 : 0)
     let held = null, lastDown = {time: -1e9} // held: {id, button: 1 left, 2 right, 4 middle, clicks}
     const pointer = (type, e, buttons = held ? held.button : 0, clicks = 0) => {
@@ -84,18 +84,32 @@ function startWebclapVst3({onReady, onError} = {}) {
     window.addEventListener("focus", () => guarded(() => module._wclap_vst3_focus(true)))
     window.addEventListener("blur", () => guarded(() => module._wclap_vst3_focus(false)))
 
+    // The text that a key types, empty for shortcuts. AltGr is Ctrl and Alt on Windows, Option is Alt on a Mac: what they type is
+    // text. Input methods and dead keys that need more than one key are done in "compositionend"
+    const typedText = e => {
+        const isAltGr = !isMac && e.getModifierState("AltGraph")
+        if (e.metaKey || e.ctrlKey && !isAltGr || e.altKey && !isAltGr && !isMac) return ""
+        return [...e.key].length === 1 || !/^[A-Z][A-Za-z0-9]+$/.test(e.key) ? e.key : "" // Firefox: "^x" for a dead key that doesn't fit
+    }
+    const isComposing = e => e.isComposing || e.keyCode === 229 // the input method has this key
+
     // Keys, as VSTGUI's VirtualKey. What the plugin doesn't use stays the browser's and the host's
     const keys = {Backspace: 1, Tab: 2, Clear: 3, Enter: 4, Pause: 5, Escape: 6, " ": 7, End: 9, Home: 10, ArrowLeft: 11, ArrowUp: 12, ArrowRight: 13,
         ArrowDown: 14, PageUp: 15, PageDown: 16, PrintScreen: 18, Insert: 21, Delete: 22, Help: 23, NumLock: 52, ScrollLock: 53, Shift: 54, Control: 55, Alt: 56}
     for (let i = 1; i <= 12; ++i) keys["F" + i] = 39 + i
     const key = isDown => e => {
-        if (e.isComposing || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key)) return // v comes as paste
-        const text = [...e.key].length === 1 ? e.key : ""
+        if (isComposing(e) || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key)) return // v comes as paste
+        // VSTGUI takes a text with Ctrl for a shortcut
+        const typed = [...typedText(e)], texts = typed.length ? typed : [[...e.key].length === 1 ? e.key : ""], bits = typed.length ? mods(e) & 1 : mods(e)
         const virtual = e.code === "NumpadEnter" ? 19 : keys[e.key] ?? 0
-        if (guarded(() => withText(text, p => module._wclap_vst3_key(isDown, p, virtual, mods(e), e.repeat)))) e.preventDefault()
+        for (const text of texts)
+            if (guarded(() => withText(text, p => module._wclap_vst3_key(isDown, p, virtual, bits, e.repeat)))) e.preventDefault()
     }
     window.addEventListener("keydown", key(true))
     window.addEventListener("keyup", key(false))
+    window.addEventListener("compositionend", e => guarded(() => {
+        for (const text of e.data) for (const isDown of [true, false]) withText(text, p => module._wclap_vst3_key(isDown, p, 0, 0, false))
+    }))
     document.addEventListener("paste", e => {
         const text = e.clipboardData && e.clipboardData.getData("text/plain")
         if (text) guarded(() => {
@@ -103,6 +117,20 @@ function startWebclapVst3({onReady, onError} = {}) {
             withText("v", p => module._wclap_vst3_key(true, p, 0, 4, false))
         })
     })
+
+    // A frame may lack the permission to write to the clipboard, but may still answer a copy command
+    const copyText = text => {
+        const byCommand = () => {
+            const answer = e => {
+                e.preventDefault()
+                e.clipboardData.setData("text/plain", text)
+            }
+            document.addEventListener("copy", answer)
+            document.execCommand("copy")
+            document.removeEventListener("copy", answer)
+        }
+        navigator.clipboard ? navigator.clipboard.writeText(text).catch(byCommand) : byCommand()
+    }
 
     // Pictures and fonts are ready before the plugin asks for them
     const decodeImage = bytes => createImageBitmap(new Blob([bytes]), {colorSpaceConversion: "none"})
@@ -162,7 +190,7 @@ function startWebclapVst3({onReady, onError} = {}) {
             tip.style.left = Math.max(0, Math.min(r.left + x * scale, window.innerWidth - tip.offsetWidth)) + "px"
             tip.style.top = (below + tip.offsetHeight <= window.innerHeight ? below : Math.max(0, r.top + y * scale - tip.offsetHeight - 4)) + "px"
         },
-        copy: text => { if (navigator.clipboard) navigator.clipboard.writeText(text).catch(() => {}) }, // inside the editor it works without
+        copy: copyText,
         uiCreated: () => queueMicrotask(() => {
             idle(true) // the first picture is there when the page says so
             onReady && onReady()

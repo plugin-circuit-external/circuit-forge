@@ -156,7 +156,92 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
    } else {
      const PuglArea minSize = view->sizeHints[PUGL_MIN_SIZE];
      if (puglIsValidArea(minSize)) {
-@@ -638,11 +628,12 @@
+@@ -222,18 +212,25 @@
+   return (PuglKey)0;
+ }
+ 
+-static bool
+-decodeCharacterString(const unsigned long keyCode,
+-                      const EM_UTF8 key[EM_HTML5_SHORT_STRING_LEN_BYTES],
+-                      char str[8])
++// The page says what text a key, an input method or the clipboard gives (the kit's webclap-dpf.js). The browser's event has
++// more to go by than Emscripten's: whether AltGr is held, for one
++static PuglView* textView = NULL;
++
++static uint32_t
++nextCharacter(const char** const text, char string[8])
+ {
+-  if (key[1] == 0)
+-  {
+-    str[0] = key[0];
+-    return true;
+-  }
++  const uint8_t first = (uint8_t)**text;
++  const int     more  = first < 0xC0 ? 0 : first < 0xE0 ? 1 : first < 0xF0 ? 2 : 3;
++  uint32_t      code  = more == 0 ? first : first & (0x3F >> more);
+ 
+-  return false;
++  string[0] = *(*text)++;
++  int length = 1;
++  for (; length <= more && (**text & 0xC0) == 0x80; ++length) {
++    code = code << 6 | (**text & 0x3F);
++    string[length] = *(*text)++;
++  }
++  string[length] = '\0';
++  return code;
+ }
+ 
+ static EM_BOOL
+@@ -249,18 +246,20 @@
+     return EM_TRUE;
+ 
+   PuglStatus st0 = PUGL_SUCCESS;
+-  PuglStatus st1 = PUGL_SUCCESS;
+ 
+-  const uint state = translateModifiers(keyEvent->ctrlKey,
++  // DPF takes the web for a Unix, where Ctrl does what Command does on a Mac
++  const bool isCommand = keyEvent->metaKey && EM_ASM_INT({ return /Mac|iP/.test(navigator.platform); });
++  const uint state = translateModifiers(keyEvent->ctrlKey || isCommand,
+                                         keyEvent->shiftKey,
+                                         keyEvent->altKey,
+-                                        keyEvent->metaKey);
++                                        keyEvent->metaKey && !isCommand);
+ 
+   const PuglKey special = keyCodeToSpecial(keyEvent->keyCode, keyEvent->location);
+ 
+-  uint key = keyEvent->key[0] >= ' ' && keyEvent->key[0] <= '~' && keyEvent->key[1] == '\0'
+-           ? keyEvent->key[0]
+-           : keyEvent->keyCode;
++  const char*    rest = keyEvent->key;
++  char           string[8];
++  const uint32_t character = nextCharacter(&rest, string); // names such as "Shift" have more than one
++  uint key = character >= ' ' && *rest == '\0' ? character : keyEvent->keyCode;
+ 
+   if (key >= 'A' && key <= 'Z' && !keyEvent->shiftKey)
+       key += 'a' - 'A';
+@@ -299,20 +298,7 @@
+            keyEvent->which, keyEvent->which >= ' ' && keyEvent->which <= '~' ? keyEvent->which : 0,
+            special);
+ 
+-  if (event.type == PUGL_KEY_PRESS && !special && !(keyEvent->ctrlKey|keyEvent->altKey|keyEvent->metaKey)) {
+-    char str[8] = PUGL_INIT_STRUCT;
+-
+-    if (decodeCharacterString(keyEvent->keyCode, keyEvent->key, str)) {
+-      d_debug("resulting string is '%s'", str);
+-
+-      event.text.type      = PUGL_TEXT;
+-      event.text.character = event.key.key;
+-      memcpy(event.text.string, str, sizeof(event.text.string));
+-      st1 = puglDispatchEventWithContext(view, &event);
+-    }
+-  }
+-
+-  return (st0 ? st0 : st1) == PUGL_SUCCESS ? EM_TRUE : EM_FALSE;
++  return st0 == PUGL_SUCCESS ? EM_TRUE : EM_FALSE;
+ }
+ #endif
+ 
+@@ -638,11 +624,12 @@
    const long canvasY = wheelEvent->mouse.canvasY;
  #else
    const char* const className = view->world->strings[PUGL_CLASS_NAME];
@@ -171,7 +256,7 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
      var canvasWrapper = document.getElementById(UTF8ToString($0)).parentElement;
      return canvasWrapper.getBoundingClientRect().y;
    }, className);
-@@ -650,18 +641,20 @@
+@@ -650,18 +637,20 @@
  
    PuglEvent event = {{PUGL_SCROLL, 0}};
    event.scroll.time  = wheelEvent->mouse.timestamp / 1e3;
@@ -199,7 +284,7 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
  
    return puglDispatchEventWithContext(view, &event) == PUGL_SUCCESS ? EM_TRUE : EM_FALSE;
  }
-@@ -706,13 +699,16 @@
+@@ -706,13 +695,16 @@
    PuglEvent event        = {{PUGL_CONFIGURE, 0}};
    event.configure.x      = view->lastConfigure.x;
    event.configure.y      = view->lastConfigure.y;
@@ -220,16 +305,27 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
  
  #ifdef __MOD_DEVICES__
    if (isFullscreen) {
-@@ -894,6 +890,8 @@
+@@ -834,6 +826,7 @@
+   emscripten_set_canvas_element_size(className, defaultSize.width, defaultSize.height);
+ #ifndef PUGL_WASM_NO_KEYBOARD_INPUT
+ //   emscripten_set_keypress_callback(className, view, false, puglKeyCallback);
++  textView = view;
+   emscripten_set_keydown_callback(className, view, false, puglKeyCallback);
+   emscripten_set_keyup_callback(className, view, false, puglKeyCallback);
+ #endif
+@@ -893,7 +886,11 @@
+       emscripten_set_visibilitychange_callback(NULL, false, NULL);
        view->backend->destroy(view);
      }
++    if (textView == view)
++      textView = NULL;
      free(view->impl->clipboardData);
 +    while (view->impl->numTimers != 0)
 +      puglStopTimer(view, view->impl->timers[0]->id);
      free(view->impl->timers);
      free(view->impl);
    }
-@@ -1007,28 +1005,14 @@
+@@ -1007,28 +1004,14 @@
    return PUGL_SUCCESS;
  }
  
@@ -264,7 +360,7 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
  }
  
  PuglStatus
-@@ -1036,36 +1020,37 @@
+@@ -1036,36 +1019,37 @@
  {
    printf("DONE: %s %d\n", __func__, __LINE__);
    PuglInternals* const impl = view->impl;
@@ -316,6 +412,97 @@ diff --git a/dgl/src/pugl-extra/wasm.c b/dgl/src/pugl-extra/wasm.c
        return PUGL_SUCCESS;
      }
    }
+@@ -1164,6 +1148,8 @@
+                  const uint32_t  typeIndex,
+                  size_t* const   len)
+ {
++  if (len != NULL)
++    *len = view->impl->clipboardData != NULL ? strlen(view->impl->clipboardData) : 0;
+   return view->impl->clipboardData;
+ }
+ 
+@@ -1178,7 +1164,6 @@
+     return PUGL_UNSUPPORTED;
+   }
+ 
+-  const char* const className = view->world->strings[PUGL_CLASS_NAME];
+   const char* const text      = (const char*)data;
+ 
+ #ifdef PUGL_WASM_ASYNC_CLIPBOARD
+@@ -1190,33 +1175,51 @@
+   puglSetString(&view->impl->clipboardData, text);
+ #endif
+ 
+-  EM_ASM({
+-    if (typeof(navigator.clipboard) !== 'undefined' && typeof(navigator.clipboard.writeText) === 'function' && window.isSecureContext) {
+-      navigator.clipboard.writeText(UTF8ToString($1));
+-    } else {
+-      var canvasClipboardObjName = UTF8ToString($0) + "_clipboard";
+-      var canvasClipboardElem = document.getElementById(canvasClipboardObjName);
++  EM_ASM({ Module["copyText"](UTF8ToString($0)) }, text); // the kit's webclap-dpf.js
+ 
+-      if (!canvasClipboardElem) {
+-        canvasClipboardElem = document.createElement('textarea');
+-        canvasClipboardElem.id = canvasClipboardObjName;
+-        canvasClipboardElem.style.position = 'fixed';
+-        canvasClipboardElem.style.whiteSpace = 'pre';
+-        canvasClipboardElem.style.zIndex = '-1';
+-        canvasClipboardElem.setAttribute('readonly', true);
+-        document.body.appendChild(canvasClipboardElem);
+-      }
+-
+-      canvasClipboardElem.textContent = UTF8ToString($1);
+-      canvasClipboardElem.select();
+-      document.execCommand("copy");
+-    }
+-  }, className, text);
+-
+   // FIXME proper return status
+   return PUGL_SUCCESS;
+ }
+ 
++extern "C" {
++
++/** One event for each character. */
++EMSCRIPTEN_KEEPALIVE void
++wclap_dpf_text(const char* text, const bool isRepeat)
++{
++  if (isRepeat && textView != NULL && textView->hints[PUGL_IGNORE_KEY_REPEAT])
++    return;
++
++  while (*text != '\0' && textView != NULL && textView->impl->visible) {
++    PuglEvent event      = {{PUGL_TEXT, 0}};
++    event.text.time      = emscripten_get_now() / 1e3;
++    event.text.character = nextCharacter(&text, event.text.string);
++    if (event.text.character >= ' ' && event.text.character != 0x7F)
++      puglDispatchEventWithContext(textView, &event);
++  }
++}
++
++/** The page may read the clipboard only when the user pastes. The plugin hears of it as the shortcut, and asks for the text then. */
++EMSCRIPTEN_KEEPALIVE void
++wclap_dpf_paste(const char* const text)
++{
++  if (textView == NULL || !textView->impl->visible)
++    return;
++
++  if (*text != '\0') // else the UI may still have something of its own to paste
++    puglSetString(&textView->impl->clipboardData, text);
++  for (int i = 0; i < 2 && textView != NULL; ++i) {
++    PuglEvent event   = {{i == 0 ? PUGL_KEY_PRESS : PUGL_KEY_RELEASE, 0}};
++    event.key.time    = emscripten_get_now() / 1e3;
++    event.key.key     = 'v';
++    event.key.keycode = 'V';
++    event.key.state   = PUGL_MOD_CTRL;
++    puglDispatchEventWithContext(textView, &event);
++  }
++}
++
++} // extern "C"
++
+ PuglStatus
+ puglSetCursor(PuglView* const view, const PuglCursor cursor)
+ {
 diff --git a/dgl/src/pugl-extra/wasm.h b/dgl/src/pugl-extra/wasm.h
 --- a/dgl/src/pugl-extra/wasm.h
 +++ b/dgl/src/pugl-extra/wasm.h

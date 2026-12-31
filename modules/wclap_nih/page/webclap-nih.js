@@ -151,16 +151,47 @@ function startWebclapNih({onReady, onError} = {}) {
         })
     }, {passive: false})
 
+    // The text that a key types, empty for shortcuts. AltGr is Ctrl and Alt on Windows, Option is Alt on a Mac: what they type is
+    // text. Input methods and dead keys that need more than one key are done in "compositionend"
+    const typedText = e => {
+        const isAltGr = !isMac && e.getModifierState("AltGraph")
+        if (e.metaKey || e.ctrlKey && !isAltGr || e.altKey && !isAltGr && !isMac) return ""
+        return [...e.key].length === 1 || !/^[A-Z][A-Za-z0-9]+$/.test(e.key) ? e.key : "" // Firefox: "^x" for a dead key that doesn't fit
+    }
+    const isComposing = e => e.isComposing || e.keyCode === 229 // the input method has this key
     const key = (e, isDown) => {
         // The browser keeps its own shortcuts
-        if (e.isComposing || e.key === "F5" || e.key === "F12" || (e.metaKey || e.ctrlKey) && /^[rwtlqn]$/i.test(e.key)) return
+        if (isComposing(e) || e.key === "F5" || e.key === "F12" || (e.metaKey || e.ctrlKey) && /^[rwtlqn]$/i.test(e.key)) return
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") return // see "paste"
         if (/^(Tab|Backspace| |Arrow.*|Page.*|Home|End|'|\/)$/.test(e.key) || (e.metaKey || e.ctrlKey) && /^[acxyz]$/i.test(e.key))
             e.preventDefault() // would scroll, leave the page or select all of it
         input(() => {
-            updateModifiers(modifiers(e))
-            if (!/^(Shift|Control|Alt|Meta)$/.test(e.key)) sendKey(e.code, e.key, isDown, e.repeat, modifiers(e))
+            // VIZIA and egui take a text with Ctrl for a shortcut
+            const typed = [...typedText(e)], bits = typed.length ? modifiers(e) & 1 : modifiers(e)
+            updateModifiers(bits)
+            if (/^(Shift|Control|Alt|Meta)$/.test(e.key)) return
+            for (const name of typed.length ? typed : [e.key]) sendKey(e.code, name, isDown, e.repeat, bits)
         })
+    }
+    window.addEventListener("compositionend", e => {
+        if (question) return
+        input(() => {
+            updateModifiers(0)
+            for (const text of e.data) for (const isDown of [1, 0]) sendKey("", text, isDown, 0, 0)
+        })
+    })
+    // A frame may lack the permission to write to the clipboard, but may still answer a copy command
+    const copyText = text => {
+        const byCommand = () => {
+            const answer = e => {
+                e.preventDefault()
+                e.clipboardData.setData("text/plain", text)
+            }
+            document.addEventListener("copy", answer)
+            document.execCommand("copy")
+            document.removeEventListener("copy", answer)
+        }
+        navigator.clipboard ? navigator.clipboard.writeText(text).catch(byCommand) : byCommand()
     }
     // The text comes with this event only, after the key
     document.addEventListener("paste", e => {
@@ -258,7 +289,7 @@ function startWebclapNih({onReady, onError} = {}) {
             link.click()
             setTimeout(() => URL.revokeObjectURL(link.href), 60000)
         },
-        copy: text => navigator.clipboard && navigator.clipboard.writeText(text).catch(() => {}),
+        copy: copyText,
         // Not at once: the editor is still busy with the click that led here
         askName: (title, initial, action) => setTimeout(() => askName(title, initial, action), 0),
         pickFiles
