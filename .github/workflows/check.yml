@@ -29,11 +29,25 @@ jobs:
           git clone -q https://github.com/DISTRHO/DPF DPF
           git -C DPF checkout -q 461ea6d45d842d273ae4d53ad5490e43459419cc
           git -C DPF submodule update -q --init --recursive
+      - name: States and values that pass each other, in random orders
+        run: |
+          c++ -std=c++20 -O2 -Wall -Wextra -I circuit-forge/tools/crossing-model -I circuit-forge/modules/wclap_juce \
+            circuit-forge/tools/crossing-model/model.cpp -o crossing-model
+          timeout 300 ./crossing-model
       - name: Buses, MIDI output and transport in JUCE plugins
         run: |
           JOBS=$(nproc) circuit-forge/scripts/build-port.sh circuit-forge/examples/juce-buses
           for bin in circuit-forge/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$PWD/$bin:$PATH; done
           node circuit-forge/tools/buses-check.mjs circuit-forge/build/bundles/juce-buses.wclap
+      - name: A state and the user's change arrive at a JUCE page in one go
+        run: |
+          JOBS=$(nproc) circuit-forge/scripts/build-port.sh circuit-forge/examples/juce-knob
+          for bin in circuit-forge/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$PWD/$bin:$PATH; done
+          node circuit-forge/tools/crossing-check.mjs circuit-forge/build/bundles/juce-knob.wclap
+          [ -d circuit-forge/tools/web-check/node_modules ] || npm --prefix circuit-forge/tools/web-check install --silent
+          for browser in chromium firefox webkit; do
+            SIZE=160 SHOTS=circuit-forge/build/checks/together node circuit-forge/tools/web-check/together.mjs circuit-forge/build/bundles/juce-knob.wclap $browser 100 80
+          done
       - name: Build
         run: DPF="$PWD/DPF" JOBS=$(nproc) circuit-forge/scripts/build-port.sh circuit-forge/examples/dpf-example
       - name: A loaded state and the user's change pass each other
