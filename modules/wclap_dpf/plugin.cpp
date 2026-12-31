@@ -1251,9 +1251,14 @@ bool PluginClap::receive (const void* data, size_t size)
 
         default:
             if (type >= protocol::firstPluginType && extension != nullptr)
+            {
                 extension->receive (type, r.p, rest, sender());
+                if (anyForHost && hostParams != nullptr)
+                    hostParams->request_flush (host);
+            }
             break;
     }
+    requestMainThread(); // for mark_dirty, with a host that has neither timers nor audio running
     return r.ok;
 }
 

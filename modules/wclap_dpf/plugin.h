@@ -26,7 +26,8 @@ public:
     /** The page has loaded: parameters and states were just sent. */
     virtual void opened (const Send&) {}
 
-    /** A frame of the plugin's own type (protocol.h: firstPluginType and up). */
+    /** A frame of the plugin's own type (protocol.h: firstPluginType and up). If it changes what a session holds, call the plugin's
+        updateStateValue (any key, ""): the host hears that there is something to save. The value is read when it saves. */
     virtual void receive (uint8_t /*type*/, const uint8_t* /*payload*/, size_t /*size*/, const Send&) {}
 
     /** The host loaded a session or a preset. The states sent to an open page come first. */
