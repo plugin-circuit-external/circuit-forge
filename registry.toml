@@ -1154,7 +1154,7 @@ license = "GPL-2.0"
 framework = "juce-cmake"
 type = "instrument"
 wave = "2"
-status = "candidate"
+status = "blocked"
 stars = 47
 release = "v1.0.14"
 commit = "1718ff482f"
@@ -1379,13 +1379,13 @@ license = "MIT"
 framework = "vst3sdk"
 type = "effect"
 wave = "3"
-status = "candidate"
+status = "blocked"
 stars = 60
 release = "1.1.0"
 commit = "2c233c5f68"
 kloc = 3.7
 risks = ["x86-simd"]
-note = "VSTGUI editor"
+note = "the origin of its filter has no clear licence"
 
 [[plugin]]
 name = "Stone Phaser"
