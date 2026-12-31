@@ -41,7 +41,8 @@ target_include_directories(plugin PRIVATE "${SRC}")
 - Most have no `reset()`, and `prepareToPlay()` keeps held keys and forgets that the chip has lost its registers. CC 120 isn't handled.
 - An oscilloscope is filled from a `gin::AudioFifo` of one channel, which has to be public and called `fifo`.
 - On-screen keyboards: give the processor `getKeyboards()` and `playKey()`, see `sync.h`. Keys clicked in the page then play, and those the
-  host plays are shown.
+  host plays are shown. A queue for them must not lose the end of a note when it is full, as it is while no audio runs:
+  `modules/wclap_juce/page_notes.h` keeps a place for each.
 
 ## Changes in the copies of Gin
 
@@ -51,4 +52,5 @@ target_include_directories(plugin PRIVATE "${SRC}")
 - Preset names are compared without regard to case, "Default" can't be replaced, and names may begin with `~`.
 - The icons are drawn anew, as the origin of Gin's isn't stated. Dialogs dim the picture behind them and no longer make the window narrower.
 
-`wclap/port.toml` has to name the fonts in `gin_resources.cpp` (Barlow and Inter, OFL-1.1) and with `LAYOUTS` muParser (MIT).
+`wclap/port.toml` has to name the fonts in `gin_resources.cpp` (Barlow and Inter, OFL-1.1), with `LAYOUTS` muParser (MIT), and with an
+oscilloscope `gin_triggeredscope.*` ("Copyright 2004-13 by dRowAudio", MIT).
