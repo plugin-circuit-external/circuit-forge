@@ -92,7 +92,9 @@ function startWebclapIplug({onReady, onError} = {}) {
 
     // Keys. What the plugin doesn't use stays the browser's and the host's
     const key = isDown => e => {
-        if (isComposing(e) || document.querySelector("dialog[open]") || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key)) return
+        if (document.querySelector("dialog[open]")) return
+        // A key that goes up always counts: it may have gone down before Ctrl
+        if (isDown && (isComposing(e) || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key))) return
         // iPlug2 takes a text with Ctrl for a shortcut
         const typed = [...typedText(e)], texts = typed.length ? typed : [[...e.key].length === 1 ? e.key : ""], bits = typed.length ? mods(e) & 4 : mods(e)
         for (const text of texts)

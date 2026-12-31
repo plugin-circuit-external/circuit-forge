@@ -160,9 +160,8 @@ function startWebclapNih({onReady, onError} = {}) {
     }
     const isComposing = e => e.isComposing || e.keyCode === 229 // the input method has this key
     const key = (e, isDown) => {
-        // The browser keeps its own shortcuts
-        if (isComposing(e) || e.key === "F5" || e.key === "F12" || (e.metaKey || e.ctrlKey) && /^[rwtlqn]$/i.test(e.key)) return
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "v") return // see "paste"
+        // The browser keeps its own shortcuts, for v see "paste". A key that goes up always counts: it may have gone down before Ctrl
+        if (isDown && (isComposing(e) || e.key === "F5" || e.key === "F12" || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key))) return
         if (/^(Tab|Backspace| |Arrow.*|Page.*|Home|End|'|\/)$/.test(e.key) || (e.metaKey || e.ctrlKey) && /^[acxyz]$/i.test(e.key))
             e.preventDefault() // would scroll, leave the page or select all of it
         input(() => {

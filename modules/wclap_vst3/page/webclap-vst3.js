@@ -98,7 +98,8 @@ function startWebclapVst3({onReady, onError} = {}) {
         ArrowDown: 14, PageUp: 15, PageDown: 16, PrintScreen: 18, Insert: 21, Delete: 22, Help: 23, NumLock: 52, ScrollLock: 53, Shift: 54, Control: 55, Alt: 56}
     for (let i = 1; i <= 12; ++i) keys["F" + i] = 39 + i
     const key = isDown => e => {
-        if (isComposing(e) || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key)) return // v comes as paste
+        // v comes as paste. A key that goes up always counts: it may have gone down before Ctrl
+        if (isDown && (isComposing(e) || (e.metaKey || e.ctrlKey) && /^[rwtlqnv]$/i.test(e.key))) return
         // VSTGUI takes a text with Ctrl for a shortcut
         const typed = [...typedText(e)], texts = typed.length ? typed : [[...e.key].length === 1 ? e.key : ""], bits = typed.length ? mods(e) & 1 : mods(e)
         const virtual = e.code === "NumpadEnter" ? 19 : keys[e.key] ?? 0

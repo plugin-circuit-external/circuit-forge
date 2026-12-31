@@ -18,21 +18,24 @@ setTimeout(() => { console.log("FAIL text: no end after 10 minutes"); process.ex
 // What each toolkit takes for text, from its own code: [the arguments that are strings, what happens]
 const fake = `
 const got = {text: "", keys: [], pasted: null}
+const held = new Set() // characters that went down and not up
+const hold = (isDown, name) => isDown ? held.add(name.toLowerCase()) : held.delete(name.toLowerCase())
 const shortcut = (name, isCommand) => { if (isCommand && name.length === 1) got.keys.push(name.toLowerCase()) }
 const isCharacter = name => [...name].length === 1
 const CALLS = {
     _wclap_dpf_text: [[0], text => got.text += text],
     _wclap_dpf_paste: [[0], text => got.pasted = text],
-    _wclap_iplug_key: [[1], (isDown, text, code, mods) => { if (isDown) mods & 24 ? shortcut(text, mods & 8) : got.text += text }],
+    _wclap_iplug_key: [[1], (isDown, text, code, mods) => { hold(isDown, text); if (isDown) mods & 24 ? shortcut(text, mods & 8) : got.text += text }],
     _wclap_iplug_paste: [[0], text => got.pasted = text],
-    _wclap_vst3_key: [[1], (isDown, text, code, mods) => { if (isDown) mods & 14 ? shortcut(text, mods & 4) : got.text += text }],
+    _wclap_vst3_key: [[1], (isDown, text, code, mods) => { hold(isDown, text); if (isDown) mods & 14 ? shortcut(text, mods & 4) : got.text += text }],
     _wclap_vst3_pasted: [[0], text => got.pasted = text],
-    _baseview_web_key: [[0, 1], (code, name, isDown, isRepeat, bits) => { if (isDown) bits & 14 ? shortcut(name, bits & 2) : got.text += isCharacter(name) ? name : "" }],
+    _baseview_web_key: [[0, 1], (code, name, isDown, isRepeat, bits) => { hold(isDown, name); if (isDown) bits & 14 ? shortcut(name, bits & 2) : got.text += isCharacter(name) ? name : "" }],
     _vizia_web_paste: [[0], text => got.pasted = text]
 }
 window.Worker = class {
     postMessage(m) {
         if (m.type === "clipboard") got.pasted = m.text
+        if (m.type === "key") hold(m.down, String.fromCodePoint(m.code))
         if (m.type === "key" && m.down) m.char ? got.text += String.fromCodePoint(m.char) : shortcut(String.fromCodePoint(m.code), m.modifiers & 10)
     }
 }
@@ -88,9 +91,9 @@ const prepare = platform => {
         return true
     }
     const target = () => document.getElementById("canvas")
-    window.press = (key, code, keyCode, held = {}) => {
+    window.press = (key, code, keyCode, heldDown = {}, heldUp = heldDown) => {
         target().focus()
-        for (const type of ["keydown", "keyup"]) {
+        for (const [type, held] of [["keydown", heldDown], ["keyup", heldUp]]) {
             const event = new KeyboardEvent(type, {key, code, bubbles: true, cancelable: true, ...held})
             // Not all browsers take these from the options
             for (const [name, value] of Object.entries({keyCode, which: keyCode, isComposing: !!held.isComposing})) Object.defineProperty(event, name, {value})
@@ -160,6 +163,12 @@ for (const name of browsers) {
             await page.evaluate(() => paste("Grüße"))
             compare(wrong, "pasted", await page.evaluate(() => got.pasted), "Grüße")
             compare(wrong, "typed after pasting", await page.evaluate(() => got.text), TYPED + COMPOSED)
+            // Ctrl or Cmd goes down between a key's down and up. DGL has its own listener, there every up arrives
+            if (script !== "dpf") compare(wrong, "held", await page.evaluate(command => {
+                press("v", "KeyV", 86, {}, command)
+                press("r", "KeyR", 82, {}, command)
+                return [held.has("v"), held.has("r")].join()
+            }, keys.command), "false,false")
             report(`text ${script} ${system} ${name}`, wrong)
             await page.close()
         }

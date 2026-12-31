@@ -270,7 +270,8 @@ function startWebclapUI({canvas, moduleUrl, factory, workerUrl, files, config, o
     }
     const isComposing = e => e.isComposing || e.keyCode === 229 // the input method has this key
     const key = (down, e) => {
-        if (isComposing(e) || isBrowserShortcut(e) || (e.metaKey || e.ctrlKey) && /^v$/i.test(e.key)) return // v comes as paste
+        // v comes as paste. A key that goes up always counts: it may have gone down before Ctrl
+        if (down && (isComposing(e) || isBrowserShortcut(e) || (e.metaKey || e.ctrlKey) && /^v$/i.test(e.key))) return
         const text = typedText(e), translated = translateKey(e, text)
         if (translated) post({type: "key", down, code: translated[0], char: down ? translated[1] : 0, modifiers: text ? modifiersOf(e) & 1 : modifiersOf(e)})
         else if (down) type(text)
