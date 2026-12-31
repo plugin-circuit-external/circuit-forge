@@ -181,6 +181,7 @@ private:
         enum Type { begin, value, quietValue, end } type; // quiet: the host isn't told
         uint32_t index;
         double newValue;
+        uint32_t pageState = 0; // see ReadReceipts
     };
 
     struct Parameter
@@ -188,7 +189,7 @@ private:
         clap_id id = 0;
         double min = 0.0, max = 1.0;
         std::atomic<double> hostValue { 0.0 }; // the last one, for the page. NIH-plug's own value has the modulation in it
-        std::atomic<bool> tellPage { false };
+        protocol::TellPage tellPage;
     };
 
     static Wrapper& self (const clap_plugin_t* p) { return *static_cast<Wrapper*> (p->plugin_data); }
@@ -219,6 +220,9 @@ private:
     void openPage();
     void closePage();
     void sendSnapshot();
+    /** A page shows a state that arrives after the user's change there: it hears of its own value then. One of an older version says
+        nothing when it has read a state: with that, for a second. Main thread */
+    bool pageMayMissValue() const { return receipts.anyOnTheWay() || (! receipts.areGiven() && std::chrono::steady_clock::now() < echoUntil); }
     /** A bundle can have several plugins and one page for all of them. */
     void sendPluginId()
     {
@@ -293,8 +297,6 @@ private:
     Ring<PageEvent, maxPageEvents> pageEvents; // main -> audio
     std::atomic<bool> anyForPage { false }, callbackPending { false }, innerCallback { false };
     std::atomic<bool> pageOpen { false }; // written on the main thread
-    /** What the user did just before a loaded state got to the page arrives after it: for a second the page hears of its own values */
-    std::atomic<bool> echoToPage { false };
     std::atomic<size_t> outdated { 0 };         // values of the page before this one are older than the state it sent
     std::atomic<bool> snapshotWanted { false }; // the plugin itself changed its values
 
@@ -304,6 +306,7 @@ private:
     clap_id timerId = CLAP_INVALID_ID;
     uint32_t width = 0, height = 0;
     std::chrono::steady_clock::time_point lastPageUpdate, echoUntil;
+    protocol::ReadReceipts receipts;
 
     friend struct Extensions;
 };
@@ -690,12 +693,13 @@ void Wrapper::prepareEvents (const clap_input_events_t* events)
 
 void Wrapper::reportPageEvents (const clap_output_events_t* events, uint32_t frame)
 {
-    if (echoToPage)
-        for (uint32_t i = 0; i < numTakenValues; ++i)
-            if (auto* parameter = findParameter (takenValues[i].param_id))
+    for (uint32_t i = 0; i < numTaken; ++i)
+        if ((taken[i].type == PageEvent::value || taken[i].type == PageEvent::quietValue) && receipts.hasSentMore (taken[i].pageState))
+            if (auto* parameter = findParameter (taken[i].index))
             {
-                parameter->hostValue = takenValues[i].value;
-                parameter->tellPage = anyForPage = true;
+                parameter->hostValue = taken[i].newValue;
+                parameter->tellPage.sendBack();
+                anyForPage = true;
             }
     if (events == nullptr)
         return;
@@ -757,15 +761,13 @@ void Wrapper::runMainThread()
     if (link.session == nullptr)
         return;
 
-    if (echoToPage && std::chrono::steady_clock::now() >= echoUntil)
-        echoToPage = false;
     if (snapshotWanted.exchange (false))
         sendSnapshot();
     if (anyForPage.exchange (false))
         for (uint32_t i = 0; i < numParameters; ++i)
-            if (parameters[i].tellPage.exchange (false))
+            if (uint8_t flags = 0; parameters[i].tellPage.take (flags))
             {
-                protocol::Writer w (protocol::param);
+                protocol::Writer w (protocol::param, flags);
                 w.u32 (parameters[i].id);
                 w.f64 (parameters[i].hostValue);
                 send (w);
@@ -810,6 +812,7 @@ void Wrapper::openPage()
 void Wrapper::closePage()
 {
     pageOpen = false;
+    receipts.closed();
     endPageGestures();
     if (link.session != nullptr)
 #if WCLAP_RUST
@@ -835,6 +838,7 @@ void Wrapper::endPageGestures()
 /** The whole state: it has every parameter without the host's modulation. */
 void Wrapper::sendSnapshot()
 {
+    receipts.sending();
     anyForPage = false;
     for (uint32_t i = 0; i < numParameters; ++i)
         parameters[i].tellPage = false;
@@ -912,7 +916,7 @@ bool Wrapper::loadState (const std::vector<uint8_t>& all, bool isFromPage)
     if (isFromPage)
     {
         // The page sent it before it got the host's last one, and would show that now
-        if (echoToPage && link.session != nullptr)
+        if (pageMayMissValue() && link.session != nullptr)
             sendSnapshot();
         if (hostState != nullptr)
             hostState->mark_dirty (host);
@@ -920,7 +924,6 @@ bool Wrapper::loadState (const std::vector<uint8_t>& all, bool isFromPage)
     else if (link.session != nullptr)
     {
         echoUntil = std::chrono::steady_clock::now() + std::chrono::seconds (1);
-        echoToPage = true;
         sendSnapshot();
         wclap_nih_page_state_loaded (link.session);
     }
@@ -942,6 +945,7 @@ bool Wrapper::receive (const void* data, size_t size)
             openPage();
             if (link.session == nullptr)
                 return false;
+            receipts.opened (r.get<uint32_t>());
             sendPluginId();
             wclap_nih_page_send_files (link.session);
             sendSnapshot();
@@ -981,6 +985,7 @@ bool Wrapper::receive (const void* data, size_t size)
                     heldByPage.push_back (id);
                 else if (event.type == PageEvent::end && held != heldByPage.end())
                     heldByPage.erase (held);
+                event.pageState = receipts.stateOfPage (pageMayMissValue());
                 pageEvents.push (event);
             }
             if (hostParams != nullptr)
@@ -992,6 +997,10 @@ bool Wrapper::receive (const void* data, size_t size)
         case protocol::state:
             return loadState (std::vector<uint8_t> (r.p, r.end), true);
 #endif
+
+        case protocol::read:
+            receipts.read();
+            break;
 
         case protocol::resize:
         {

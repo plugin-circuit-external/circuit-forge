@@ -27,7 +27,7 @@ checkout in `../wclap-bridge` (or `WCLAP_BRIDGE`) and uses Playwright's browsers
 | `modules/wclap_gin/` | JUCE plugins on Roland Rabien's Gin (SocaLabs' synthesizers), with presets and oscilloscope: [docs/gin.md](docs/gin.md) |
 | `modules/wclap_vst3/` | plugins on Steinberg's VST 3 SDK to CLAP, and their VSTGUI editors on a canvas in a web page: [docs/vst3.md](docs/vst3.md) |
 | `patches/` | JUCE 8.0.18, DPF, the VST 3 SDK with VSTGUI, and the crates of NIH-plug, VIZIA, egui and iced (`rust/`) for WebAssembly |
-| `docs/` | OpenGL editors in JUCE, DPF, NIH-plug, other Rust plugins, iPlug2, the VST 3 SDK, very large plugins |
+| `docs/` | OpenGL editors in JUCE, pages of a port's own, DPF, NIH-plug, other Rust plugins, iPlug2, the VST 3 SDK, very large plugins |
 | `test-host/` | a web page that hosts a bundle in one audio worklet |
 | `tools/` | what `check-port.sh` runs |
 

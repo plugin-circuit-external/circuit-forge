@@ -193,6 +193,7 @@ private:
         enum Type { begin, value, end } type;
         int index;
         double newValue;
+        uint32_t pageState = 0; // see ReadReceipts
     };
 
     static PluginClap& self (const clap_plugin_t* p) { return *static_cast<PluginClap*> (p->plugin_data); }
@@ -211,6 +212,9 @@ private:
     bool loadState (const clap_istream_t& stream);
     bool receive (const void* data, size_t size);
     void sendSnapshot (bool withFiles);
+    /** A page shows a state that arrives after the user's change there: it hears of its own value then. One of an older version says
+        nothing when it has read a state: with that, for a second. Main thread */
+    bool pageMayMissValue() const { return receipts.anyOnTheWay() || (! receipts.areGiven() && std::chrono::steady_clock::now() < echoUntil); }
     void updateBuses();
     void endPageGestures()
     {
@@ -301,7 +305,7 @@ private:
 
     Files files;
     std::unique_ptr<IPlugWebClap> plugin;
-    std::unique_ptr<std::atomic<bool>[]> tellPage;
+    std::unique_ptr<protocol::TellPage[]> tellPage;
     int numParameters = 0;
     struct Bus
     {
@@ -319,8 +323,7 @@ private:
     Ring<PageEvent, 1024> pageEvents; // main -> audio
     juce::webclap::PageNotes pageNotes; // main -> audio
     std::atomic<bool> anyForPage { false }, callbackPending { false };
-    /** What the user did just before a loaded state got to the page arrives after it: for a second the page hears of its own values */
-    std::atomic<bool> echoToPage { false };
+    protocol::ReadReceipts receipts;
     std::chrono::steady_clock::time_point echoUntil {}; // main thread
     std::atomic<bool> pageOpen { false }; // written on the main thread
 
@@ -471,6 +474,7 @@ struct Extensions
         [] (const clap_plugin_t* p)
         {
             self (p).pageOpen = false;
+            self (p).receipts.closed();
             self (p).endPageGestures();
         },
         [] (const clap_plugin_t*, double) { return false; },
@@ -570,7 +574,7 @@ bool PluginClap::init()
     plugin.reset (MakePlug (InstanceInfo { this }));
     plugin->SetHost (host->name != nullptr ? host->name : "", 0);
     numParameters = plugin->NParams();
-    tellPage = std::make_unique<std::atomic<bool>[]> ((size_t) numParameters);
+    tellPage = std::make_unique<protocol::TellPage[]> ((size_t) numParameters);
     updateBuses();
 
     if (hostTimer == nullptr || ! hostTimer->register_timer (host, 16, &timerId))
@@ -727,8 +731,11 @@ void PluginClap::exchangeEvents (const clap_output_events_t* events, uint32_t la
             event.note_id = event.port_index = event.channel = event.key = -1;
             event.value = toClap (p);
             push (event.header);
-            if (echoToPage)
-                tellPage[(size_t) e.index] = anyForPage = true;
+            if (receipts.hasSentMore (e.pageState))
+            {
+                tellPage[(size_t) e.index].sendBack();
+                anyForPage = true;
+            }
             continue;
         }
         clap_event_param_gesture_t event {};
@@ -762,13 +769,11 @@ void PluginClap::runMainThread()
     if (! pageOpen)
         return;
 
-    if (echoToPage && std::chrono::steady_clock::now() >= echoUntil)
-        echoToPage = false;
     if (anyForPage.exchange (false))
         for (int i = 0; i < numParameters; ++i)
-            if (tellPage[(size_t) i].exchange (false))
+            if (uint8_t flags = 0; tellPage[(size_t) i].take (flags))
             {
-                protocol::Writer w (protocol::param);
+                protocol::Writer w (protocol::param, flags);
                 w.u32 ((uint32_t) i);
                 w.f64 (plugin->GetParam (i)->GetNormalized());
                 send (w);
@@ -887,7 +892,6 @@ bool PluginClap::loadState (const clap_istream_t& stream)
     if (pageOpen)
     {
         echoUntil = std::chrono::steady_clock::now() + std::chrono::seconds (1);
-        echoToPage = true;
         sendSnapshot (true);
     }
     return ok;
@@ -895,6 +899,7 @@ bool PluginClap::loadState (const clap_istream_t& stream)
 
 void PluginClap::sendSnapshot (bool withFiles)
 {
+    receipts.sending();
     if (withFiles)
         for (const auto& [path, contents] : files.files)
             send (frames::makeFile (path, contents.data(), contents.size()));
@@ -928,6 +933,7 @@ bool PluginClap::receive (const void* data, size_t size)
         case protocol::hello:
             endPageGestures(); // of a page that is gone
             pageOpen = true;
+            receipts.opened (r.get<uint32_t>());
             sendSnapshot (true);
             return true;
 
@@ -948,6 +954,7 @@ bool PluginClap::receive (const void* data, size_t size)
                     heldByPage.push_back (index);
                 else if (event.type == PageEvent::end && held != heldByPage.end())
                     heldByPage.erase (held);
+                event.pageState = receipts.stateOfPage (pageMayMissValue());
                 pageEvents.push (event);
             }
             if (hostParams != nullptr)
@@ -973,6 +980,10 @@ bool PluginClap::receive (const void* data, size_t size)
         case frames::file:
             if (std::string path; frames::readFile (r, path) && Files::isAllowed (path))
                 files.set (path, r.p, (size_t) (r.end - r.p));
+            break;
+
+        case protocol::read:
+            receipts.read();
             break;
 
         case protocol::resize:

@@ -142,7 +142,7 @@ public:
     {
         protocol::Reader r (data, size);
         const auto type = r.get<uint8>();
-        r.get<uint8>();
+        const auto flags = r.get<uint8>();
         r.get<uint16>();
 
         if (! r.ok)
@@ -157,14 +157,15 @@ public:
                 const auto id = r.get<uint32>();
                 const auto value = r.get<double>();
 
-                if (r.ok)
-                    applyValue (id, value);
+                if (r.ok && ! sentValues.isOutdated (flags, id))
+                    applyValue (id, value, (flags & protocol::flagReturned) != 0);
 
                 break;
             }
 
             case protocol::state:
                 applyState (r.p, (size_t) (r.end - r.p));
+                ++statesToConfirm;
                 break;
 
             case protocol::snapshot:
@@ -189,6 +190,7 @@ public:
                     needsSync = true; // the DSP side knows nothing yet: seed it from the stand-in
 
                 ++snapshotsReceived;
+                ++statesToConfirm;
                 break;
             }
 
@@ -260,6 +262,10 @@ public:
         pending.clear();
         pendingValue.clear();
 
+        // Not before the values above: some were set before the state arrived
+        for (; statesToConfirm > 0; --statesToConfirm)
+            emit (protocol::Writer (protocol::read));
+
         if (settling)
         {
             stateChanged = false;
@@ -327,6 +333,8 @@ private:
 
     void emit (const protocol::Writer& w)
     {
+        sentValues.sending (w.bytes);
+
         if (send)
             send (w.bytes.data(), w.bytes.size());
     }
@@ -346,11 +354,11 @@ private:
         emit (w);
     }
 
-    void applyValue (uint32 id, double value)
+    void applyValue (uint32 id, double value, bool isReturned = false)
     {
         // The DSP side tells every page of every change, also this page's own: a value this page is dragging or
-        // has not sent yet is newer than what comes back
-        if (activeGestures.count (id) > 0 || pendingValue.count (id) > 0)
+        // has not sent yet is newer than what comes back. Unless a state has replaced it here, then it comes back for that
+        if ((activeGestures.count (id) > 0 && ! isReturned) || pendingValue.count (id) > 0)
             return;
 
         if (auto* parameter = findParameter (id))
@@ -454,6 +462,8 @@ private:
     static constexpr uint32 settleMilliseconds = 300;
     bool applyingRemote = false, stateChanged = false, needsSync = false;
     int snapshotsReceived = 0;
+    int statesToConfirm = 0;
+    protocol::SentValues sentValues;
 };
 
 } // namespace juce::webclap

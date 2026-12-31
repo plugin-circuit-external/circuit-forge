@@ -83,7 +83,7 @@ Module and page are two programs that share no memory. They exchange the frames 
 | `setState` in the UI | frame `state` (key and value), `Plugin::setState` on the module's main thread, host's session marked as changed |
 | `sendNote` in the UI | frame `midi`, queue, first sample of the next block (**untested**) |
 | page opens | page sends `hello`; the answer has all parameters and states. Only then the UI object is made, and gets `parameterChanged` and `stateChanged` for each |
-| host loads a session | the same answer again to the open page |
+| host loads a session | the same answer again to the open page, which says `read` when it has it. Values it sent before that are told to it again ([own-page.md](own-page.md)) |
 
 - Values are plain values, not 0..1. CLAP parameter ids are DPF's parameter indices.
 - As in DPF, `setState` runs on the main thread while `run()` may run at the same time: the plugin has to cope.

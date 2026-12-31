@@ -56,8 +56,11 @@ namespace protocol = juce::webclap::protocol;
 
 std::unique_ptr<UIExporter> ui;
 
+protocol::SentValues sentValues;
+
 void send (const protocol::Writer& w)
 {
+    sentValues.sending (w.bytes);
     EM_ASM ({ Module["toHost"] (HEAPU8.slice ($0, $0 + $1)) }, w.bytes.data(), w.bytes.size());
 }
 
@@ -163,8 +166,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_dpf_start()
 EMSCRIPTEN_KEEPALIVE void wclap_dpf_receive (const uint8_t* data, size_t size)
 {
     protocol::Reader r (data, size);
-    const auto type = r.get<uint8_t>();
-    r.get<uint8_t>();
+    const auto type = r.get<uint8_t>(), flags = r.get<uint8_t>();
     r.get<uint16_t>();
     if (! r.ok)
         return;
@@ -181,6 +183,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_dpf_receive (const uint8_t* data, size_t size)
         const auto stateSize = r.get<uint32_t>();
         if (r.ok && r.has (stateSize))
             readStates (reinterpret_cast<const char*> (r.p), reinterpret_cast<const char*> (r.p) + stateSize);
+        send (protocol::Writer (protocol::read));
         return;
     }
     if (ui == nullptr)
@@ -190,7 +193,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_dpf_receive (const uint8_t* data, size_t size)
     {
         const auto index = r.get<uint32_t>();
         const auto value = (float) r.get<double>();
-        if (r.ok)
+        if (r.ok && ! sentValues.isOutdated (flags, index))
             ui->parameterChanged (index, value);
     }
     else if (type >= protocol::firstPluginType)

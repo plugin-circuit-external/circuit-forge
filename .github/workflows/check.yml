@@ -36,6 +36,10 @@ jobs:
           node circuit-forge/tools/buses-check.mjs circuit-forge/build/bundles/juce-buses.wclap
       - name: Build
         run: DPF="$PWD/DPF" JOBS=$(nproc) circuit-forge/scripts/build-port.sh circuit-forge/examples/dpf-example
+      - name: A loaded state and the user's change pass each other
+        run: |
+          for bin in circuit-forge/.toolchains/emsdk-7.0.0/node/*/bin; do PATH=$PWD/$bin:$PATH; done
+          node circuit-forge/tools/crossing-check.mjs circuit-forge/build/bundles/dpf-example.wclap
       - name: Check
         run: circuit-forge/scripts/check-port.sh circuit-forge/build/bundles/dpf-example.wclap
       - uses: actions/upload-artifact@v4

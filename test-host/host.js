@@ -6,7 +6,7 @@
 
 "use strict"
 
-const TYPES = {1: "hello", 2: "snapshot", 3: "param", 4: "gesture", 5: "state", 6: "stream", 7: "resize"}
+const TYPES = {1: "hello", 2: "snapshot", 3: "param", 4: "gesture", 5: "state", 6: "stream", 7: "resize", 13: "read"}
 
 const frame = document.getElementById("plugin")
 const pluginColumn = document.getElementById("window")

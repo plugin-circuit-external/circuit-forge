@@ -239,7 +239,8 @@ private:
     {
         juce::AudioProcessorParameter* parameter = nullptr;
         clap_id id = 0;
-        std::atomic<bool> tellHost { false }, tellPage { false };
+        std::atomic<bool> tellHost { false };
+        protocol::TellPage tellPage;
         /** The last value that the host set while a program was requested, which would overwrite it. */
         struct Later
         {
@@ -278,6 +279,9 @@ private:
     bool receive (const void* data, size_t size);
     void sendSnapshot();
     void sendState();
+    /** A page shows a state that arrives after the user's change there: it hears of its own value then. One of an older version says
+        nothing when it has read a state: with that, for a second. Main thread */
+    bool pageMayMissValue() const { return receipts.anyOnTheWay() || (! receipts.areGiven() && std::chrono::steady_clock::now() < echoUntil); }
     /** After a call of the host: what waits for runMainThread must not wait for the next block, audio may be stopped. */
     void requestMainThread()
     {
@@ -357,6 +361,7 @@ private:
     std::atomic<bool> anyForHost { false }, anyForPage { false };
     /** What the user did just before a loaded state got to the page arrives here after it: the page has to hear of it. Main thread */
     std::chrono::steady_clock::time_point echoUntil {};
+    protocol::ReadReceipts receipts;
     std::atomic<bool> latencyChanged { false }, stateChanged { false }, infoChanged { false }, callbackPending { false };
     std::atomic<bool> stateChangedByPage { false };
     std::atomic<int> dispatchedMessages { 0 };
@@ -536,6 +541,7 @@ struct Extensions
         [] (const clap_plugin_t* p)
         {
             self (p).pageOpen = false;
+            self (p).receipts.closed();
             self (p).endPageGestures();
         },
         [] (const clap_plugin_t*, double) { return false; },
@@ -851,9 +857,14 @@ void Plugin::changed (Parameter& p, float)
         p.tellHost = true;
         anyForHost = true;
     }
-    if (currentOrigin != Origin::page || std::chrono::steady_clock::now() < echoUntil)
+    if (currentOrigin != Origin::page)
     {
         p.tellPage = true;
+        anyForPage = true;
+    }
+    else if (pageMayMissValue())
+    {
+        p.tellPage.sendBack();
         anyForPage = true;
     }
 }
@@ -1008,9 +1019,10 @@ void Plugin::runMainThread()
     {
         for (size_t i = 0; i < numParameters; ++i)
         {
-            if (! parameters[i].tellPage.exchange (false))
+            uint8_t flags = 0;
+            if (! parameters[i].tellPage.take (flags))
                 continue;
-            protocol::Writer w (protocol::param);
+            protocol::Writer w (protocol::param, flags);
             w.u32 (parameters[i].id);
             w.f64 (parameters[i].get());
             send (w);
@@ -1159,6 +1171,9 @@ bool Plugin::loadState (const clap_istream_t& stream)
 
 void Plugin::sendState()
 {
+    receipts.sending();
+    for (size_t i = 0; i < numParameters; ++i)
+        parameters[i].tellPage.beforeState(); // the plugin may have set some while it loaded
     juce::MemoryBlock block;
     processor->getStateInformation (block);
     protocol::Writer w (protocol::state);
@@ -1168,6 +1183,7 @@ void Plugin::sendState()
 
 void Plugin::sendSnapshot()
 {
+    receipts.sending();
     juce::MemoryBlock block;
     processor->getStateInformation (block);
 
@@ -1203,6 +1219,7 @@ bool Plugin::receive (const void* data, size_t size)
         case protocol::hello:
             endPageGestures(); // of a page that is gone
             pageOpen = true;
+            receipts.opened (r.get<uint32_t>());
             if (extension != nullptr)
                 extension->opened();
             sendSnapshot();
@@ -1238,6 +1255,10 @@ bool Plugin::receive (const void* data, size_t size)
             applyState (r.p, (size_t) rest);
             if (hostState != nullptr)
                 hostState->mark_dirty (host);
+            break;
+
+        case protocol::read:
+            receipts.read();
             break;
 
         case protocol::resize:

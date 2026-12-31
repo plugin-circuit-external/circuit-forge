@@ -74,7 +74,8 @@ struct Param
     ParameterInfo info {};
     std::string module;
     std::atomic<double> value { 0.0 }; // 0..1
-    std::atomic<bool> tellPage { false }, tellController { false };
+    protocol::TellPage tellPage;
+    std::atomic<bool> tellController { false };
 
     double toClap (double normalized) const { return info.stepCount > 0 ? std::min ((double) info.stepCount, std::floor (normalized * (info.stepCount + 1))) : normalized; }
     double fromClap (double plain) const { return std::clamp (info.stepCount > 0 ? std::round (plain) / info.stepCount : plain, 0.0, 1.0); }
@@ -319,6 +320,7 @@ private:
         enum Type { begin, value, end } type;
         int index;
         double newValue;
+        uint32_t pageState = 0; // see ReadReceipts
     };
 
     static PluginClap& self (const clap_plugin_t* p) { return *static_cast<PluginClap*> (p->plugin_data); }
@@ -344,9 +346,12 @@ private:
     void takeControllerValues (bool tellHost);
     bool receive (const void* data, size_t size);
     void sendSnapshot();
+    /** A page shows a state that arrives after the user's change there: it hears of its own value then. One of an older version says
+        nothing when it has read a state: with that, for a second. Main thread */
+    bool pageMayMissValue() const { return receipts.anyOnTheWay() || (! receipts.areGiven() && std::chrono::steady_clock::now() < echoUntil); }
     void fromComponent (Message& m);
     void deliver (Message& m);
-    void userEvent (const PageEvent& event);
+    void userEvent (PageEvent event);
     void endPageGestures()
     {
         for (const auto index : std::exchange (heldByPage, {}))
@@ -405,13 +410,15 @@ private:
     void takePageEvents (const clap_output_events_t* events);
     void takeOutputParameters (const clap_output_events_t* events);
     void flush (const clap_input_events_t* in, const clap_output_events_t* out);
-    void setValue (int index, double normalized, int32 offset, bool forPage)
+    void setValue (int index, double normalized, int32 offset, bool forPage, bool isPagesOwn = false)
     {
         auto& p = params[(size_t) index];
         changes.add (p.info.id, offset, normalized);
         p.value = normalized;
         p.tellController = true;
-        if (forPage)
+        if (forPage && isPagesOwn)
+            p.tellPage.sendBack();
+        else if (forPage)
             p.tellPage = true;
         anyForMain = true;
     }
@@ -468,11 +475,10 @@ private:
     Ring<PageEvent, 1024> pageEvents;   // main -> audio
     Ring<Message*, 256> audioMessages;  // audio -> main
     std::atomic<bool> anyForMain { false }, callbackPending { false };
-    /** What the user did just before a loaded state got to the page arrives after it: for a second the page hears of its own values */
-    std::atomic<bool> echoToPage { false };
 
     // main thread
     std::chrono::steady_clock::time_point echoUntil {};
+    protocol::ReadReceipts receipts;
     bool pageOpen = false, active = false, canResize = false;
     std::vector<int> heldByPage;
     std::map<std::string, Bytes> lastMessages; // for a page that opens later
@@ -621,6 +627,7 @@ struct Extensions
         [] (const clap_plugin_t* p)
         {
             self (p).pageOpen = false;
+            self (p).receipts.closed();
             self (p).endPageGestures();
         },
         [] (const clap_plugin_t*, double) { return false; },
@@ -1202,7 +1209,7 @@ void PluginClap::takePageEvents (const clap_output_events_t* list)
         auto& p = params[(size_t) e.index];
         if (e.type == PageEvent::value)
         {
-            setValue (e.index, e.newValue, 0, echoToPage);
+            setValue (e.index, e.newValue, 0, receipts.hasSentMore (e.pageState), true);
             clap_event_param_value_t event {};
             event.header = { sizeof (event), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, CLAP_EVENT_IS_LIVE };
             event.param_id = p.info.id;
@@ -1252,8 +1259,6 @@ void PluginClap::runMainThread()
         deliver (*m);
         m->release();
     }
-    if (echoToPage && std::chrono::steady_clock::now() >= echoUntil)
-        echoToPage = false;
     if (! anyForMain.exchange (false))
         return;
     for (int i = 0; i < numParameters; ++i)
@@ -1261,9 +1266,9 @@ void PluginClap::runMainThread()
         auto& p = params[(size_t) i];
         if (p.tellController.exchange (false))
             controller->setParamNormalized (p.info.id, p.value);
-        if (p.tellPage.exchange (false) && pageOpen)
+        if (uint8_t flags = 0; p.tellPage.take (flags) && pageOpen)
         {
-            protocol::Writer w (protocol::param);
+            protocol::Writer w (protocol::param, flags);
             w.u32 (p.info.id);
             w.f64 (p.value);
             send (w);
@@ -1413,7 +1418,6 @@ bool PluginClap::loadState (const clap_istream_t& stream)
     if (pageOpen)
     {
         echoUntil = std::chrono::steady_clock::now() + std::chrono::seconds (1);
-        echoToPage = true;
         sendSnapshot();
     }
     return ok;
@@ -1421,6 +1425,7 @@ bool PluginClap::loadState (const clap_istream_t& stream)
 
 void PluginClap::sendSnapshot()
 {
+    receipts.sending();
     protocol::Writer w (protocol::snapshot);
     w.put (pageClass, sizeof (TUID));
     w.u32 ((uint32_t) numParameters);
@@ -1439,8 +1444,9 @@ void PluginClap::sendSnapshot()
 }
 
 /** From the editor, or from the module's own controller. */
-void PluginClap::userEvent (const PageEvent& event)
+void PluginClap::userEvent (PageEvent event)
 {
+    event.pageState = receipts.stateOfPage (pageMayMissValue());
     pageEvents.push (event);
     if (hostParams != nullptr)
         hostParams->request_flush (host);
@@ -1460,6 +1466,7 @@ bool PluginClap::receive (const void* data, size_t size)
         case protocol::hello:
             endPageGestures(); // of a page that is gone
             pageOpen = true;
+            receipts.opened (r.get<uint32_t>());
             sendSnapshot();
             for (const auto& [id, bytes] : lastMessages)
                 hostWebview->send (host, bytes.data(), (uint32_t) bytes.size());
@@ -1485,6 +1492,10 @@ bool PluginClap::receive (const void* data, size_t size)
             userEvent (event);
             break;
         }
+
+        case protocol::read:
+            receipts.read();
+            break;
 
         case message:
             if (const auto m = owned (new Message); m->read (r) && componentPoint != nullptr)

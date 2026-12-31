@@ -61,7 +61,13 @@ namespace
 {
 namespace protocol = juce::webclap::protocol;
 
-void send (const protocol::Writer& w) { wclap_nih_js_bytes (w.bytes.data(), w.bytes.size()); }
+protocol::SentValues sentValues;
+
+void send (const protocol::Writer& w)
+{
+    sentValues.sending (w.bytes);
+    wclap_nih_js_bytes (w.bytes.data(), w.bytes.size());
+}
 } // namespace
 
 extern "C" void wclap_nih_js_send (uint8_t type, const uint8_t* payload, size_t size)
@@ -412,8 +418,7 @@ EMSCRIPTEN_KEEPALIVE bool wclap_nih_start()
 EMSCRIPTEN_KEEPALIVE void wclap_nih_from_module (const uint8_t* data, size_t size)
 {
     protocol::Reader r (data, size);
-    const auto type = r.get<uint8_t>();
-    r.get<uint8_t>();
+    const auto type = r.get<uint8_t>(), flags = r.get<uint8_t>();
     r.get<uint16_t>();
     if (! r.ok)
         return;
@@ -442,12 +447,17 @@ EMSCRIPTEN_KEEPALIVE void wclap_nih_from_module (const uint8_t* data, size_t siz
         // The state may give the editor another size
         if (isFirst)
             createEditor();
+        send (protocol::Writer (protocol::read));
     }
     else if (type == protocol::param)
     {
         const auto id = r.get<uint32_t>();
         const auto value = r.get<double>();
-        if (r.ok && plugin != nullptr && held.count (id) == 0) // what the user is dragging is newer
+        const auto isReturned = (flags & protocol::flagReturned) != 0;
+        if (isReturned && plugin != nullptr)
+            exchangeValues(); // what the user has done meanwhile goes out first
+        // What the user is dragging is newer, unless a state has replaced it on the page
+        if (r.ok && plugin != nullptr && (isReturned ? ! sentValues.isOutdated (flags, id) : held.count (id) == 0))
         {
             known[id] = value;
             setInPlugin (id, value);

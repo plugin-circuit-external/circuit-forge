@@ -4,9 +4,9 @@
 
     Frames are little endian: u8 type, u8 flags, u16 reserved, payload.
 
-        hello     UI -> DSP   u32 protocol version
+        hello     UI -> DSP   u32 protocol version: from 2 on the page answers every snapshot and state with read
         snapshot  DSP -> UI   u32 count, count * (u32 clapId, f64 value), u32 stateSize, state bytes
-        param     both        u32 clapId, f64 value (normalised 0..1)
+        param     both        u32 clapId, f64 value (normalised 0..1). With flagReturned: see there
         gesture   UI -> DSP   u32 clapId, u8 1 = begin, 0 = end
         state     both        opaque blob (AudioProcessor::getStateInformation)
         stream    DSP -> UI   u16 streamId, samples
@@ -21,6 +21,8 @@
         programs  DSP -> UI   u32 height, u32 current, u32 count, count * (u16 length, UTF-8 bytes): the plugin's factory programs. The
                               page itself (webclap-ui.js) shows a menu of this height above the editor, and exchanges the choice
                               as the parameter programId, whose value is the program's number
+        read      UI -> DSP   no payload: a snapshot or state has arrived, what comes next was done with it on the page (ReadReceipts).
+                              One for each, also for one the page doesn't use. See docs/own-page.md
 
     Types from firstPluginType on are the port's own: what an editor needs beyond parameters and state
     (ports/ripplerx, through PageExtension and ProcessorBridge), or a whole protocol for plugins whose editor
@@ -30,9 +32,11 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <set>
 #include <vector>
 
 namespace juce::webclap
@@ -58,6 +62,7 @@ namespace protocol
         hover    = 10,
         text     = 11,
         programs = 12,
+        read     = 13,
 
         // Only in modules/wclap_nih
         fields   = 48, // to the plugin: JSON of the persisted fields the editor changed
@@ -67,7 +72,7 @@ namespace protocol
 
     constexpr uint8 firstPluginType = 64;
 
-    constexpr uint32 version = 1;
+    constexpr uint32 version = 2;
 
     /** The parameter "Program" of a plugin with JUCE_WEBCLAP_PROGRAMS, 'prst' as in JUCE's VST3 wrapper. */
     constexpr uint32 programId = 0x70727374;
@@ -77,6 +82,98 @@ namespace protocol
 
     /** Only in modules/wclap_nih, on param to the plugin: the editor set the value without telling the host. */
     constexpr uint8 flagQuiet = 2;
+
+    /** On param to the page: its own value, sent back because a state may have replaced it there (ReadReceipts), or one from before the
+        last state. The page ignores it if it has set the parameter since its last read: that value is newer, and on its way. */
+    constexpr uint8 flagReturned = 4;
+
+    /** The plugin's side. A value the user sets on the page before a state has got there reaches the plugin after that state. The plugin
+        keeps it, and then the page shows the state's: it has to hear of its own value again. How long a state is on its way depends
+        on how busy the page is, so the page says when it has read it. */
+    struct ReadReceipts
+    {
+        // main thread
+        void opened (uint32 pageVersion)    { answers = pageVersion >= 2; unread = 0; }
+        void closed()                       { unread = 0; }
+        void read()                         { unread -= unread > 0 ? 1 : 0; }
+        bool anyOnTheWay() const            { return unread > 0; }
+        bool areGiven() const               { return answers; }
+
+        /** Call it before the values for the state are read. */
+        void sending()
+        {
+            unread += answers ? 1 : 0;
+            ++numSent;
+        }
+
+        /** For a value that goes to the audio thread through a queue: the last state the page knew of, or surely another number. */
+        uint32 stateOfPage (bool mayMissOne) const { return numSent.load() - (mayMissOne ? 1 : 0); }
+
+        // any thread
+        /** For that value when it is set: has the page got, or will it get, a state from before it? */
+        bool hasSentMore (uint32 stateOfPage) const { return numSent.load() != stateOfPage; }
+
+    private:
+        bool answers = false; // a page of a port's own may not
+        uint32 unread = 0;
+        std::atomic<uint32> numSent { 0 };
+    };
+
+    /** The plugin's side: whether the page has to hear of a parameter, and why. Any thread. */
+    struct TellPage
+    {
+        bool operator= (bool changed)
+        {
+            if (changed)
+                reasons |= change;
+            else
+                reasons = 0;
+            return changed;
+        }
+
+        void sendBack() { reasons |= own; }
+
+        /** Main thread, before a state goes out: what the page sets once it has read that is newer than this change. */
+        void beforeState()
+        {
+            if ((reasons.fetch_and ((uint8) ~change) & change) != 0)
+                sendBack();
+        }
+
+        /** Then it is told, with these flags. */
+        bool take (uint8& flags)
+        {
+            const auto was = reasons.exchange (0);
+            flags = was == own ? flagReturned : (uint8) 0;
+            return was != 0;
+        }
+
+    private:
+        static constexpr uint8 change = 1, own = 2;
+        std::atomic<uint8> reasons { 0 };
+    };
+
+    /** The page's side: what it has set since it last said read. */
+    struct SentValues
+    {
+        /** Every frame to the plugin. */
+        void sending (const std::vector<uint8>& frame)
+        {
+            if (frame[0] == read)
+                ids.clear();
+            else if (uint32 id = 0; frame[0] == param && frame.size() >= 8)
+            {
+                std::memcpy (&id, frame.data() + 4, sizeof (id));
+                ids.insert (id);
+            }
+        }
+
+        /** For a param frame from the plugin. */
+        bool isOutdated (uint8 flags, uint32 id) const { return (flags & flagReturned) != 0 && ids.count (id) != 0; }
+
+    private:
+        std::set<uint32> ids;
+    };
 
     struct Writer
     {

@@ -26,8 +26,11 @@ using namespace iplug;
 using igraphics::IGraphicsWeb;
 namespace protocol = juce::webclap::protocol;
 
+protocol::SentValues sentValues;
+
 void send (const protocol::Writer& w)
 {
+    sentValues.sending (w.bytes);
     EM_ASM ({ Module["toHost"] (HEAPU8.slice ($0, $0 + $1)) }, w.bytes.data(), w.bytes.size());
 }
 
@@ -169,8 +172,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_iplug_start()
 EMSCRIPTEN_KEEPALIVE void wclap_iplug_receive (const uint8_t* data, size_t size)
 {
     protocol::Reader r (data, size);
-    const auto type = r.get<uint8_t>();
-    r.get<uint8_t>();
+    const auto type = r.get<uint8_t>(), flags = r.get<uint8_t>();
     r.get<uint16_t>();
     if (! r.ok)
         return;
@@ -219,6 +221,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_iplug_receive (const uint8_t* data, size_t size)
                 plugin->OnParamChange (index, kPresetRecall);
             }
         isNew ? open() : plugin->OnRestoreState();
+        send (protocol::Writer (protocol::read));
         return;
     }
     if (plugin == nullptr)
@@ -230,7 +233,7 @@ EMSCRIPTEN_KEEPALIVE void wclap_iplug_receive (const uint8_t* data, size_t size)
         {
             const auto index = (int) r.get<uint32_t>();
             const auto value = r.get<double>();
-            if (! r.ok || index < 0 || index >= plugin->NParams())
+            if (! r.ok || index < 0 || index >= plugin->NParams() || sentValues.isOutdated (flags, (uint32_t) index))
                 break;
             plugin->GetParam (index)->SetNormalized (value);
             plugin->OnParamChange (index, kHost);
