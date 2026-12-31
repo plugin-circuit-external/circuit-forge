@@ -361,6 +361,9 @@ def main():
             ["git", "-C", str(port), "merge-base", "--is-ancestor", upstream["commit"], "HEAD"]).returncode):
         fail(f"{name}: upstream.commit {upstream['commit']} isn't in the port's history")
     version = sys.argv[4] if len(sys.argv) > 4 else config.get("version")
+    # A bundle with a version of its own, in a repository whose plugins have different ones. The release keeps its name
+    if own_version := bundles.get(name, {}).get("version"):
+        version = own_version + (re.search(r"\.webclap.*", version or "") or [".webclap"])[0]
     if not version and upstream:
         version = subprocess.run([str(FORGE / "scripts/port-version.sh"), str(port)], capture_output=True, text=True, check=True).stdout.strip().removeprefix("version=")
     if not version:
