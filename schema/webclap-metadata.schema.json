@@ -97,7 +97,7 @@
   "$defs": {
     "url": {"type": "string", "pattern": "^https://"},
     "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
-    "spdx": {"description": "SPDX licence expression, LicenseRef-... for licences without an id", "type": "string", "pattern": "^[A-Za-z0-9.+() -]+$"},
+    "spdx": {"description": "SPDX licence expression, LicenseRef-... for licences without an id, AdditionRef-... for exceptions without one (Faust's libraries: WITH AdditionRef-Faust-exception)", "type": "string", "pattern": "^[A-Za-z0-9.+() -]+$"},
     "revision": {
       "type": "object",
       "required": ["repository", "commit"],
