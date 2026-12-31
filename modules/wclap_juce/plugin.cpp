@@ -10,6 +10,7 @@
 #include "plugin.h"
 
 #include "editor_bridge.h"
+#include "page_notes.h"
 
 #include <clap/clap.h>
 #include <clap/ext/draft/webview.h>
@@ -17,7 +18,6 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
-#include <bitset>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -43,6 +43,7 @@ __attribute__ ((weak)) std::unique_ptr<PageExtension> createPageExtension() { re
 namespace
 {
 namespace protocol = juce::webclap::protocol;
+using juce::webclap::PageNotes;
 
 enum class Origin
 {
@@ -234,12 +235,6 @@ private:
         bool begin;
     };
 
-    struct ShortMidi
-    {
-        uint8_t data[3];
-        uint8_t size;
-    };
-
     struct Parameter
     {
         juce::AudioProcessorParameter* parameter = nullptr;
@@ -358,7 +353,7 @@ private:
 
     // between the threads
     Ring<Gesture, 4096> pageGestures;   // main -> audio. A lost end leaves the host with a held knob, and one program can touch all parameters
-    Ring<ShortMidi, 256> pageMidi;      // main -> audio
+    PageNotes pageMidi;                 // main -> audio
     std::atomic<bool> anyForHost { false }, anyForPage { false };
     /** What the user did just before a loaded state got to the page arrives here after it: the page has to hear of it. Main thread */
     std::chrono::steady_clock::time_point echoUntil {};
@@ -369,7 +364,6 @@ private:
 
     // main thread
     std::vector<clap_id> heldByPage;
-    std::bitset<16 * 128> keysHeldByPage; // channel * 128 + key
     clap_id timerId = CLAP_INVALID_ID;
     uint32_t width = 0, height = 0;
     int latency = 0;
@@ -680,7 +674,7 @@ clap_process_status Plugin::process (const clap_process_t& process)
     if (! missedMidi.isEmpty())
         midi.swapWith (missedMidi);
 
-    ShortMidi note;
+    PageNotes::Message note;
     while (pageMidi.pop (note))
         midi.addEvent (note.data, note.size, 0);
     if (process.in_events != nullptr)
@@ -886,10 +880,7 @@ void Plugin::pageGesture (clap_id id, bool begin)
 
 void Plugin::endPageGestures()
 {
-    for (size_t i = 0; keysHeldByPage.any() && i < keysHeldByPage.size(); ++i)
-        if (keysHeldByPage[i])
-            pageMidi.push ({ { uint8_t (0x80 | i / 128), uint8_t (i % 128), 0 }, 3 });
-    keysHeldByPage.reset();
+    pageMidi.releaseAll();
 
     if (extension != nullptr)
         extension->releaseHeld (*processor);
@@ -1264,14 +1255,7 @@ bool Plugin::receive (const void* data, size_t size)
         }
 
         case protocol::midi:
-            if (rest >= 1 && rest <= 3)
-            {
-                ShortMidi note { {}, (uint8_t) rest };
-                std::memcpy (note.data, r.p, rest);
-                if (const auto kind = note.data[0] & 0xf0; rest == 3 && (kind == 0x80 || kind == 0x90))
-                    keysHeldByPage[(note.data[0] & 0x0fu) * 128u + (note.data[1] & 0x7fu)] = kind == 0x90 && note.data[2] > 0;
-                pageMidi.push (note);
-            }
+            pageMidi.push (r.p, rest);
             break;
 
         default:

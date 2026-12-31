@@ -11,6 +11,7 @@
 
 #include "IPlugTimer.h"
 #include "../wclap_core/memfs.h"
+#include "../wclap_juce/page_notes.h"
 #include "../wclap_juce/protocol.h"
 #include "frames.h"
 
@@ -194,11 +195,6 @@ private:
         double newValue;
     };
 
-    struct Note
-    {
-        uint8_t data[3];
-    };
-
     static PluginClap& self (const clap_plugin_t* p) { return *static_cast<PluginClap*> (p->plugin_data); }
 
     template <typename Extension>
@@ -218,6 +214,7 @@ private:
     void updateBuses();
     void endPageGestures()
     {
+        pageNotes.releaseAll();
         if (heldByPage.empty())
             return;
         for (const auto index : heldByPage)
@@ -320,7 +317,7 @@ private:
 
     // between the threads
     Ring<PageEvent, 1024> pageEvents; // main -> audio
-    Ring<Note, 256> pageNotes;        // main -> audio
+    juce::webclap::PageNotes pageNotes; // main -> audio
     std::atomic<bool> anyForPage { false }, callbackPending { false };
     /** What the user did just before a loaded state got to the page arrives after it: for a second the page hears of its own values */
     std::atomic<bool> echoToPage { false };
@@ -639,7 +636,7 @@ clap_process_status PluginClap::process (const clap_process_t& process)
 {
     outEvents = process.out_events;
     setTime (process);
-    for (Note note; pageNotes.pop (note);)
+    for (juce::webclap::PageNotes::Message note; pageNotes.pop (note);)
         plugin->ProcessMidiMsg (IMidiMsg (0, note.data[0], note.data[1], note.data[2]));
     if (process.in_events != nullptr)
         readEvents (*process.in_events, true);
@@ -993,7 +990,7 @@ bool PluginClap::receive (const void* data, size_t size)
 
         case protocol::midi:
             if (r.has (3))
-                pageNotes.push ({ { r.p[0], r.p[1], r.p[2] } });
+                pageNotes.push (r.p, 3);
             break;
 
         default:
